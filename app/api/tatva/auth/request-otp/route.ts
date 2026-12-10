@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Account not recognized. Only accounts registered or approved by the Secretariat can log in."
+            "Account not found in THE TATVĀ sheet or Secretariat registry. Only delegates with an active record in THE TATVĀ sheet or authorized Secretariat/EB accounts can log in."
         },
         { status: 404 }
       );

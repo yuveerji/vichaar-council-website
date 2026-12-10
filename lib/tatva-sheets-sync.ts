@@ -96,7 +96,8 @@ export async function syncDelegatesFromSheetPayload(
   actor: { id?: string | null; name: string; role: string } = {
     name: "THE_TATVA_SPREADSHEET_SYNC",
     role: "SYSTEM"
-  }
+  },
+  options: { deactivateMissing?: boolean } = {}
 ) {
   const committees = await prisma.tatvaCommittee.findMany();
   const commByCode = Object.fromEntries(committees.map((c) => [c.code.toUpperCase(), c]));
@@ -106,6 +107,8 @@ export async function syncDelegatesFromSheetPayload(
   let skipped = 0;
   const details: string[] = [];
   const errors: string[] = [];
+  const seenEmails = new Set<string>();
+  const seenCodes = new Set<string>();
 
   for (const item of records) {
     const userCode = String(item.delegateId || "").trim().toUpperCase();
@@ -133,6 +136,9 @@ export async function syncDelegatesFromSheetPayload(
       skipped++;
       continue;
     }
+
+    seenEmails.add(email);
+    seenCodes.add(userCode);
 
     const targetStatus =
       allotmentStatus === "CANCELLED" ||
@@ -205,6 +211,29 @@ export async function syncDelegatesFromSheetPayload(
 
       created++;
       details.push(`CREATED ${userCode}: ${fullName} (${committeeCode})`);
+    }
+  }
+
+  // Strictly enforce sheet-only delegate login: any DEL not present as active in the full sheet pull is suspended
+  if (options.deactivateMissing && records.length > 0) {
+    const activeDelegates = await prisma.tatvaUser.findMany({
+      where: { role: "DEL", status: "ACTIVE" },
+      select: { id: true, email: true, userCode: true, fullName: true }
+    });
+    for (const del of activeDelegates) {
+      const emailMatch = seenEmails.has(del.email.toLowerCase());
+      const codeMatch = seenCodes.has(del.userCode.toUpperCase());
+      if (!emailMatch && !codeMatch) {
+        await prisma.tatvaUser.update({
+          where: { id: del.id },
+          data: { status: "SUSPENDED" }
+        });
+        await prisma.tatvaSession.updateMany({
+          where: { userId: del.id, isRevoked: false },
+          data: { isRevoked: true }
+        });
+        details.push(`SUSPENDED ${del.userCode}: removed from active sheet`);
+      }
     }
   }
 
@@ -430,10 +459,14 @@ export async function syncTatvaSpreadsheetLive(maxAgeMs: number = 1000) {
         )
       ]);
       if (pull.success && "records" in pull && pull.records.length > 0) {
-        return await syncDelegatesFromSheetPayload(pull.records, {
-          name: "LIVE_SHEET_SYNC_1S",
-          role: "SYSTEM"
-        });
+        return await syncDelegatesFromSheetPayload(
+          pull.records,
+          {
+            name: "LIVE_SHEET_SYNC_1S",
+            role: "SYSTEM"
+          },
+          { deactivateMissing: true }
+        );
       }
       return { success: false, error: pull.error };
     } catch (err: any) {

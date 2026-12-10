@@ -99,7 +99,9 @@ export async function POST(req: NextRequest) {
         { status: 422 }
       );
     }
-    const result = await syncDelegatesFromSheetPayload(pull.records, actor);
+    const result = await syncDelegatesFromSheetPayload(pull.records, actor, {
+      deactivateMissing: true
+    });
     return NextResponse.json({ success: true, source: pull.source, ...result });
   }
 
