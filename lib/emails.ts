@@ -29,7 +29,7 @@ interface EmailLayoutOptions {
 
 // Shared email layout with institutional typography (Bodoni Moda / Cormorant Garamond / Manrope)
 export function emailLayout({ preheader, content, logoUrl }: EmailLayoutOptions): string {
-  const effectiveLogoUrl = logoUrl || "cid:tvc-logo";
+  const effectiveLogoUrl = logoUrl || "https://thevichaarcouncil.in/assets/brand/tvc-seal-hq.jpg";
 
   return `<!DOCTYPE html>
 <html lang="en">

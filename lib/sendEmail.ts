@@ -1,7 +1,5 @@
 import nodemailer from "nodemailer";
 import { Resend } from "resend";
-import fs from "fs";
-import path from "path";
 import {
   verificationEmail,
   registrationConfirmationEmail,
@@ -41,7 +39,7 @@ function createGmailTransporter() {
 
 /**
  * Universal dispatcher:
- * 1. Tries direct Gmail SMTP first with inline CID logo attachment.
+ * 1. Tries direct Gmail SMTP first with seal URL embedded directly in HTML (no separate attachment).
  * 2. Tries Google Apps Script (GmailApp) running directly inside thevichaarcouncil@gmail.com.
  * 3. Falls back to Resend API.
  */
@@ -54,9 +52,10 @@ async function dispatchEmail({
   subject: string;
   html: string;
 }): Promise<{ success: boolean; data?: any; error?: string; provider: string }> {
-  // Resolve local Council Seal image for inline embedding
-  const logoPath = path.join(process.cwd(), "public", "assets", "brand", "tvc-seal-hq.jpg");
-  const hasLogoFile = fs.existsSync(logoPath);
+  const renderedHtml = html.replace(
+    /cid:tvc-logo/g,
+    "https://thevichaarcouncil.in/assets/brand/tvc-seal-hq.jpg"
+  );
 
   // 1. Attempt sending directly from thevichaarcouncil@gmail.com via Gmail SMTP
   try {
@@ -66,16 +65,7 @@ async function dispatchEmail({
       to,
       replyTo: GMAIL_USER,
       subject,
-      html,
-      attachments: hasLogoFile
-        ? [
-            {
-              filename: "vichaar-council-seal.jpg",
-              path: logoPath,
-              cid: "tvc-logo"
-            }
-          ]
-        : []
+      html: renderedHtml
     });
 
     console.log(`[EMAIL DISPATCH SUCCESS] Directly sent from ${GMAIL_USER} via Gmail SMTP. MsgId: ${info.messageId}`);
@@ -83,8 +73,7 @@ async function dispatchEmail({
   } catch (smtpErr: any) {
     console.warn(`[GMAIL SMTP NOTICE] Direct Gmail SMTP send failed (${smtpErr.message}). Routing through Google Apps Script / Resend...`);
 
-    // Prepare fallback HTML with public URL for providers without local file CID attachment
-    const fallbackHtml = html.replace(/cid:tvc-logo/g, "https://thevichaarcouncil.in/assets/brand/tvc-seal-hq.jpg");
+    const fallbackHtml = renderedHtml;
 
     // 2. Attempt Google Apps Script (GmailApp directly inside thevichaarcouncil@gmail.com)
     if (GSHEETS_WEBHOOK_URL) {
