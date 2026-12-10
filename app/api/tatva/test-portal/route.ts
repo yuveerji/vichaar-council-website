@@ -197,6 +197,7 @@ interface JourneyState {
   phaseStatuses: Record<string, PhaseStatus>;
   checkedTasks: Record<string, number[]>;
   failedTasks: Record<string, number[]>;
+  updatedAt?: number;
 }
 
 function parseJourneyState(rawJson?: string | null): JourneyState {
@@ -204,7 +205,8 @@ function parseJourneyState(rawJson?: string | null): JourneyState {
     currentPhase: 1,
     phaseStatuses: {},
     checkedTasks: {},
-    failedTasks: {}
+    failedTasks: {},
+    updatedAt: 0
   };
   if (!rawJson) return empty;
   try {
@@ -214,7 +216,8 @@ function parseJourneyState(rawJson?: string | null): JourneyState {
         currentPhase: Number(parsed.currentPhase) || 1,
         phaseStatuses: parsed.phaseStatuses || {},
         checkedTasks: parsed.checkedTasks || {},
-        failedTasks: parsed.failedTasks || {}
+        failedTasks: parsed.failedTasks || {},
+        updatedAt: Number(parsed.updatedAt) || 0
       };
     }
   } catch {
@@ -487,6 +490,7 @@ export async function POST(req: NextRequest) {
     const existing = await prisma.tatvaTestProgress.findUnique({ where: { userId: user.id } });
     const j = parseJourneyState(existing?.completedStepsJson);
     mutator(j);
+    j.updatedAt = Date.now();
     await prisma.tatvaTestProgress.upsert({
       where: { userId: user.id },
       update: { completedStepsJson: JSON.stringify(j), committeeCode },
@@ -499,6 +503,17 @@ export async function POST(req: NextRequest) {
     });
     return j;
   };
+
+  if (action === "SYNC_JOURNEY_STATE" && body.journey && typeof body.journey === "object") {
+    const incoming = body.journey;
+    const journey = await saveJourney((j) => {
+      j.currentPhase = Math.max(1, Math.min(9, Number(incoming.currentPhase) || 1));
+      j.phaseStatuses = incoming.phaseStatuses || {};
+      j.checkedTasks = incoming.checkedTasks || {};
+      j.failedTasks = incoming.failedTasks || {};
+    });
+    return NextResponse.json({ journey });
+  }
 
   if (action === "TOGGLE_PHASE_TASK") {
     const phaseId = String(body.phaseId || "");

@@ -54,14 +54,63 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
   const [readinessNotes, setReadinessNotes] = useState("");
   const [extendDate, setExtendDate] = useState("2026-12-19T12:00");
 
+  const storageKey = `tatva_test_journey_v1_${role}_${selectedComm}`;
+
+  const saveLocalJourney = useCallback(
+    (nextJourney: any) => {
+      try {
+        if (typeof window !== "undefined" && nextJourney) {
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({ ...nextJourney, updatedAt: nextJourney.updatedAt || Date.now() })
+          );
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [storageKey]
+  );
+
   const loadTestPortal = useCallback(async () => {
     const res = await fetch(
       `/api/tatva/test-portal?committeeCode=${role === "SEC" ? selectedComm : committeeCode || "UNCSW"}`
     );
     if (res.ok) {
-      setData(await res.json());
+      const serverData = await res.json();
+      let localJourney: any = null;
+      try {
+        const raw = typeof window !== "undefined" ? localStorage.getItem(storageKey) : null;
+        if (raw) localJourney = JSON.parse(raw);
+      } catch {
+        localJourney = null;
+      }
+
+      const serverUpdatedAt = Number(serverData?.journey?.updatedAt || 0);
+      const localUpdatedAt = Number(localJourney?.updatedAt || 0);
+      if (localJourney && localUpdatedAt > serverUpdatedAt) {
+        serverData.journey = localJourney;
+        const phasesList = serverData.phases || [];
+        serverData.completedPhasesCount = phasesList.filter(
+          (p: any) => localJourney.phaseStatuses?.[p.id] === "PASSED"
+        ).length;
+        // Re-sync local state back to server container
+        fetch("/api/tatva/test-portal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            committeeCode: selectedComm,
+            action: "SYNC_JOURNEY_STATE",
+            journey: localJourney
+          })
+        }).catch(() => {});
+      } else if (serverData?.journey && serverUpdatedAt > 0) {
+        saveLocalJourney(serverData.journey);
+      }
+
+      setData(serverData);
     }
-  }, [role, selectedComm, committeeCode]);
+  }, [role, selectedComm, committeeCode, storageKey, saveLocalJourney]);
 
   useEffect(() => {
     loadTestPortal();
@@ -88,6 +137,42 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
 
   const postTestAction = async (payload: Record<string, any>, successMsg?: string) => {
     setStatusNote(null);
+
+    // Optimistic update for task toggles and phase navigation so status stays immediately
+    if (payload.action === "TOGGLE_PHASE_TASK" && data?.journey) {
+      const nextJourney = structuredClone(data.journey);
+      const pid = String(payload.phaseId || "");
+      const idx = Number(payload.taskIndex);
+      const result = String(payload.result || "PASS").toUpperCase();
+      const passed = new Set<number>(nextJourney.checkedTasks?.[pid] || []);
+      const failed = new Set<number>(nextJourney.failedTasks?.[pid] || []);
+      if (result === "PASS") {
+        passed.add(idx);
+        failed.delete(idx);
+      } else if (result === "FAIL") {
+        failed.add(idx);
+        passed.delete(idx);
+        nextJourney.phaseStatuses[pid] = "FAILED";
+      } else {
+        passed.delete(idx);
+        failed.delete(idx);
+      }
+      nextJourney.checkedTasks = { ...(nextJourney.checkedTasks || {}), [pid]: Array.from(passed) };
+      nextJourney.failedTasks = { ...(nextJourney.failedTasks || {}), [pid]: Array.from(failed) };
+      if (
+        nextJourney.phaseStatuses?.[pid] !== "PASSED" &&
+        nextJourney.phaseStatuses?.[pid] !== "FAILED"
+      ) {
+        nextJourney.phaseStatuses = { ...(nextJourney.phaseStatuses || {}), [pid]: "IN_PROGRESS" };
+      }
+      if (failed.size > 0 && nextJourney.phaseStatuses?.[pid] === "PASSED") {
+        nextJourney.phaseStatuses[pid] = "FAILED";
+      }
+      nextJourney.updatedAt = Date.now();
+      saveLocalJourney(nextJourney);
+      setData((prev: any) => (prev ? { ...prev, journey: nextJourney } : prev));
+    }
+
     const res = await fetch("/api/tatva/test-portal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -96,10 +181,23 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
     const json = await res.json();
     if (!res.ok) {
       setStatusNote(json.error || "Test action failed.");
+      await loadTestPortal();
       return false;
     }
+    if (json.journey) {
+      saveLocalJourney(json.journey);
+      setData((prev: any) => {
+        if (!prev) return prev;
+        const phasesList = prev.phases || [];
+        const completedCount = phasesList.filter(
+          (p: any) => json.journey.phaseStatuses?.[p.id] === "PASSED"
+        ).length;
+        return { ...prev, journey: json.journey, completedPhasesCount: completedCount };
+      });
+    } else {
+      await loadTestPortal();
+    }
     if (successMsg) setStatusNote(successMsg);
-    await loadTestPortal();
     return true;
   };
 
@@ -328,6 +426,9 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
               type="button"
               onClick={() => {
                 if (confirm("Reset all simulated TEST- chits, floors, and phase progress? Production is untouched.")) {
+                  try {
+                    localStorage.removeItem(storageKey);
+                  } catch {}
                   postTestAction({ action: "SEC_RESET_TEST_DATA" }, "Simulated test data reset.");
                 }
               }}
