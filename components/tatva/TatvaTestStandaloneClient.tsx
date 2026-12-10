@@ -1,8 +1,6 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, FlaskConical } from "lucide-react";
 import TestPortalPanel from "./TestPortalPanel";
 
@@ -18,32 +16,48 @@ interface TatvaTestStandaloneClientProps {
 }
 
 export default function TatvaTestStandaloneClient({ user }: TatvaTestStandaloneClientProps) {
-  const router = useRouter();
-  const dashboardHref = user.role === "SEC" ? "/tatva/sec" : "/tatva/eb";
   const skipUnloadLogoutRef = useRef(false);
+  const loggedOutRef = useRef(false);
 
-  // Automatically log out test login when the tab is closed
+  // Automatically log out test login when the user switches tabs, closes the tab, or navigates away
   useEffect(() => {
-    const handleTabClose = () => {
-      if (skipUnloadLogoutRef.current) return;
+    const triggerAutoLogout = () => {
+      if (skipUnloadLogoutRef.current || loggedOutRef.current) return;
+      loggedOutRef.current = true;
       if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
         navigator.sendBeacon("/api/tatva/auth/logout");
-      } else {
-        fetch("/api/tatva/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
+      }
+      fetch("/api/tatva/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        triggerAutoLogout();
+      } else if (document.visibilityState === "visible" && loggedOutRef.current) {
+        window.location.replace("/tatva/login?next=/tatva/test");
       }
     };
-    window.addEventListener("pagehide", handleTabClose);
-    window.addEventListener("beforeunload", handleTabClose);
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", triggerAutoLogout);
+    window.addEventListener("beforeunload", triggerAutoLogout);
     return () => {
-      window.removeEventListener("pagehide", handleTabClose);
-      window.removeEventListener("beforeunload", handleTabClose);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", triggerAutoLogout);
+      window.removeEventListener("beforeunload", triggerAutoLogout);
     };
   }, []);
 
   const handleLogout = async () => {
     skipUnloadLogoutRef.current = true;
     await fetch("/api/tatva/auth/logout", { method: "POST" });
-    router.push("/tatva/login");
+    window.location.replace("/tatva/login?next=/tatva/test");
+  };
+
+  const handleExitToPortal = async () => {
+    skipUnloadLogoutRef.current = true;
+    await fetch("/api/tatva/auth/logout", { method: "POST" });
+    window.location.replace("/tatva/login");
   };
 
   return (
@@ -68,16 +82,13 @@ export default function TatvaTestStandaloneClient({ user }: TatvaTestStandaloneC
           </div>
 
           <div className="flex items-center gap-2.5">
-            <Link
-              href={dashboardHref}
-              onClick={() => {
-                skipUnloadLogoutRef.current = true;
-              }}
+            <button
+              onClick={handleExitToPortal}
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono uppercase flex items-center gap-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Full {user.role} Dashboard</span>
-            </Link>
+              <span>Exit Test &amp; Login to Portal</span>
+            </button>
             <button
               onClick={handleLogout}
               className="px-3.5 py-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 border border-red-500/30 text-red-200 text-xs font-mono uppercase flex items-center gap-1.5"

@@ -1,10 +1,15 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getCurrentTatvaUser, getDashboardPathForRole } from "@/lib/tatva-auth";
+import { getCurrentTatvaUser, getDashboardPathForRole, TATVA_TEST_SESSION_COOKIE } from "@/lib/tatva-auth";
 import EbDashboardClient from "@/components/tatva/EbDashboardClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function TatvaEbDashboardPage() {
+  const cookieStore = await cookies();
+  if (cookieStore.get(TATVA_TEST_SESSION_COOKIE)?.value === "1") {
+    redirect("/api/tatva/auth/logout?redirect=/tatva/login");
+  }
   const user = await getCurrentTatvaUser();
   if (!user) redirect("/tatva/login");
   if (user.role !== "EB") redirect(getDashboardPathForRole(user.role));
