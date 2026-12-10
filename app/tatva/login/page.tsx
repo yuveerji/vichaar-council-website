@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ShieldCheck, Mail, KeyRound, ArrowRight, RotateCw, HelpCircle, ArrowLeft, Lock } from "lucide-react";
 
 export default function TatvaLoginPage() {
-  const router = useRouter();
   const [step, setStep] = useState<"EMAIL" | "OTP">("EMAIL");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -29,15 +27,15 @@ export default function TatvaLoginPage() {
         if (data?.authenticated && data?.user?.role) {
           const role = data.user.role;
           if (nextParam && nextParam.startsWith("/tatva/") && !(nextParam === "/tatva/test" && role === "DEL")) {
-            router.replace(nextParam);
+            window.location.replace(nextParam);
             return;
           }
-          router.replace(role === "SEC" ? "/tatva/sec" : role === "EB" ? "/tatva/eb" : "/tatva/del");
+          window.location.replace(role === "SEC" ? "/tatva/sec" : role === "EB" ? "/tatva/eb" : "/tatva/del");
         }
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [router]);
+  }, []);
 
   const hasActiveTimer = expirySeconds > 0 || cooldownSeconds > 0;
   useEffect(() => {
@@ -114,11 +112,11 @@ export default function TatvaLoginPage() {
         const nextParam =
           typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
         const role = data.user?.role;
-        if (nextParam && nextParam.startsWith("/tatva/") && !(nextParam === "/tatva/test" && role === "DEL")) {
-          router.push(nextParam);
-        } else {
-          router.push(data.redirectTo || "/tatva/del");
-        }
+        const target =
+          nextParam && nextParam.startsWith("/tatva/") && !(nextParam === "/tatva/test" && role === "DEL")
+            ? nextParam
+            : data.redirectTo || "/tatva/del";
+        window.location.assign(target);
       }
     } catch {
       setError("Network error during verification.");

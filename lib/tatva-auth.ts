@@ -168,34 +168,74 @@ export async function getCurrentTatvaUser() {
       }
     });
 
-    if (!session || session.isRevoked || session.expiresAt <= new Date()) {
-      return null;
-    }
+    if (session) {
+      if (session.isRevoked || session.expiresAt <= new Date()) {
+        return null;
+      }
 
-    const inactivityCutoff = new Date(Date.now() - SESSION_INACTIVITY_MINUTES * 60 * 1000);
-    if (session.lastActivityAt < inactivityCutoff) {
-      await prisma.tatvaSession.update({
-        where: { id: session.id },
-        data: { isRevoked: true }
-      });
-      return null;
-    }
-
-    if (!session.user || session.user.status !== "ACTIVE") {
-      return null;
-    }
-
-    // Touch lastActivityAt if older than 2 minutes
-    if (Date.now() - session.lastActivityAt.getTime() > 2 * 60 * 1000) {
-      await prisma.tatvaSession
-        .update({
+      const inactivityCutoff = new Date(Date.now() - SESSION_INACTIVITY_MINUTES * 60 * 1000);
+      if (session.lastActivityAt < inactivityCutoff) {
+        await prisma.tatvaSession.update({
           where: { id: session.id },
-          data: { lastActivityAt: new Date() }
+          data: { isRevoked: true }
+        });
+        return null;
+      }
+
+      if (!session.user || session.user.status !== "ACTIVE") {
+        return null;
+      }
+
+      // Touch lastActivityAt if older than 2 minutes
+      if (Date.now() - session.lastActivityAt.getTime() > 2 * 60 * 1000) {
+        await prisma.tatvaSession
+          .update({
+            where: { id: session.id },
+            data: { lastActivityAt: new Date() }
+          })
+          .catch(() => {});
+      }
+
+      return session.user;
+    }
+
+    // Cross-container serverless fallback (e.g. Vercel /tmp/dev.db):
+    // Token signature and expiry are already HMAC-verified above.
+    if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+      let user = await prisma.tatvaUser.findUnique({
+        where: { id: userId },
+        include: { committee: true }
+      });
+      if (!user) {
+        const [{ ensureTatvaSeeded }, { syncTatvaSpreadsheetLive }] = await Promise.all([
+          import("@/lib/tatva-seed"),
+          import("@/lib/tatva-sheets-sync")
+        ]);
+        await ensureTatvaSeeded().catch(() => null);
+        await syncTatvaSpreadsheetLive(1000).catch(() => null);
+        user = await prisma.tatvaUser.findUnique({
+          where: { id: userId },
+          include: { committee: true }
+        });
+      }
+      if (!user || user.status !== "ACTIVE") {
+        return null;
+      }
+      await prisma.tatvaSession
+        .create({
+          data: {
+            id: sessionId,
+            token,
+            userId: user.id,
+            expiresAt: new Date(expiryMs),
+            lastActivityAt: new Date()
+          }
         })
         .catch(() => {});
+      return user;
     }
 
-    return session.user;
+    return null;
   } catch (err) {
     console.error("[tatva-auth] getCurrentTatvaUser error:", err);
     return null;
