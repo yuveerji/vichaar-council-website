@@ -20,7 +20,10 @@ import {
   Lock,
   Unlock,
   Upload,
-  LogOut
+  LogOut,
+  FileSpreadsheet,
+  RefreshCw,
+  ExternalLink
 } from "lucide-react";
 import TatvaShell, { TatvaNavItem, TatvaNotificationItem } from "./TatvaShell";
 import { ChitStatusBadge, FloorStatusBadge, PriorityBadge } from "./TatvaStatusBadge";
@@ -82,6 +85,13 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
   // Lockdown
   const [lockReason, setLockReason] = useState("");
 
+  // Spreadsheet Sync State
+  const [sheetSyncInfo, setSheetSyncInfo] = useState<any>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncResultMsg, setSyncResultMsg] = useState<string | null>(null);
+  const [manualPasteCommittee, setManualPasteCommittee] = useState<"UNCSW" | "AIPPM">("UNCSW");
+  const [manualPasteText, setManualPasteText] = useState("");
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       const tabParam = new URLSearchParams(window.location.search).get("tab");
@@ -91,13 +101,14 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
 
   const loadAll = useCallback(async () => {
     try {
-      const [govRes, usersRes, chitsRes, floorsRes, annRes, notifRes] = await Promise.all([
+      const [govRes, usersRes, chitsRes, floorsRes, annRes, notifRes, syncRes] = await Promise.all([
         fetch("/api/tatva/sec/governance"),
         fetch("/api/tatva/sec/users"),
         fetch("/api/tatva/chits"),
         fetch("/api/tatva/floors"),
         fetch("/api/tatva/announcements"),
-        fetch("/api/tatva/notifications")
+        fetch("/api/tatva/notifications"),
+        fetch("/api/tatva/sheets-sync")
       ]);
 
       if (govRes.ok) {
@@ -120,6 +131,9 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
         const nData = await notifRes.json();
         setNotifications(nData.notifications || []);
         setUnreadCount(nData.unreadCount || 0);
+      }
+      if (syncRes.ok) {
+        setSheetSyncInfo(await syncRes.json());
       }
     } catch {
       // silent retry
@@ -372,6 +386,7 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
   const navItems: TatvaNavItem[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "users", label: "User Management", icon: Users, badge: users.length },
+    { id: "spreadsheet-sync", label: "Spreadsheet Sync", icon: FileSpreadsheet },
     { id: "committees", label: "Committees", icon: Building2 },
     { id: "inbox", label: "Master Chit Inbox", icon: Inbox, badge: escalatedCount || chits.length },
     { id: "direct-oversight", label: "Direct Chit Oversight", icon: Eye },
@@ -1198,6 +1213,211 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
 
       {/* TEST THE PORTAL */}
       {activeTab === "test-portal" && <TestPortalPanel role="SEC" />}
+
+      {/* SPREADSHEET SYNC (THE TATVA CORE GOOGLE SHEET) */}
+      {activeTab === "spreadsheet-sync" && (
+        <div className="space-y-6 max-w-4xl">
+          <div className="p-6 rounded-2xl bg-[#0B1526] border border-blue-500/30 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="text-xs font-mono uppercase tracking-[0.2em] text-blue-400">
+                  CORE DELEGATE DATABASE BRIDGE
+                </div>
+                <h2 className="text-2xl font-bold text-white mt-1">
+                  THE TATVA Google Spreadsheet Sync
+                </h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Synchronizes UNCSW, AIPPM, ALLOTMENTS, and DELEGATE_MASTER from the official THE TATVA spreadsheet into the Chit Portal.
+                </p>
+              </div>
+              <a
+                href={
+                  sheetSyncInfo?.spreadsheetUrl ||
+                  "https://docs.google.com/spreadsheets/d/1ydFFr7POHiqPOBCq6U8Q2po6I1QMeWpXFnL-BBf08O4/edit"
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 text-xs font-mono flex items-center gap-1.5"
+              >
+                <span>Open THE TATVA Sheet</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              <div className="p-3.5 rounded-xl bg-[#070E1A] border border-slate-800">
+                <div className="text-[11px] font-mono uppercase text-slate-400">Synced Delegates</div>
+                <div className="text-xl font-bold text-white mt-1">
+                  {sheetSyncInfo?.counts?.totalDelegates ?? 0}{" "}
+                  <span className="text-xs font-mono text-slate-400">
+                    ({sheetSyncInfo?.counts?.uncsw ?? 0} UNCSW · {sheetSyncInfo?.counts?.aippm ?? 0} AIPPM)
+                  </span>
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#070E1A] border border-slate-800">
+                <div className="text-[11px] font-mono uppercase text-slate-400">Last Sync (IST)</div>
+                <div className="text-xs font-mono text-emerald-300 mt-1.5">
+                  {sheetSyncInfo?.lastSyncAt
+                    ? new Date(sheetSyncInfo.lastSyncAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+                    : "Not synced yet"}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#070E1A] border border-slate-800">
+                <div className="text-[11px] font-mono uppercase text-slate-400">Apps Script Webhook</div>
+                <div className="text-xs font-mono text-slate-200 mt-1.5">
+                  {sheetSyncInfo?.webhookConfigured ? "CONFIGURED" : "ENDPOINT READY"}
+                </div>
+              </div>
+            </div>
+
+            {syncResultMsg && (
+              <div className="p-3 rounded-xl bg-blue-950/60 border border-blue-500/40 text-xs text-blue-200">
+                {syncResultMsg}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                disabled={syncBusy}
+                onClick={async () => {
+                  setSyncBusy(true);
+                  setSyncResultMsg(null);
+                  try {
+                    const res = await fetch("/api/tatva/sheets-sync", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "pull_from_sheet" })
+                    });
+                    const d = await res.json();
+                    setSyncResultMsg(
+                      res.ok
+                        ? `Pull Sync complete (${d.source}): ${d.created} created, ${d.updated} updated, ${d.skipped} skipped.`
+                        : d.error || "Pull sync failed."
+                    );
+                    await loadAll();
+                  } finally {
+                    setSyncBusy(false);
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#2E5AA7] hover:bg-blue-600 disabled:opacity-50 text-white text-xs font-mono uppercase font-semibold flex items-center gap-2"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? "animate-spin" : ""}`} />
+                <span>Pull Sync from Google Sheet</span>
+              </button>
+
+              <button
+                disabled={syncBusy}
+                onClick={async () => {
+                  setSyncBusy(true);
+                  setSyncResultMsg(null);
+                  try {
+                    const res = await fetch("/api/tatva/sheets-sync", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "push_to_sheet" })
+                    });
+                    const d = await res.json();
+                    setSyncResultMsg(
+                      res.ok
+                        ? `Pushed ${d.delegatesCount} delegates to THE TATVA Sheet (CHIT_PORTAL_SYNC).`
+                        : d.error || "Push sync failed."
+                    );
+                  } finally {
+                    setSyncBusy(false);
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-mono uppercase flex items-center gap-2"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Push Portal Data to Sheet</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Direct Paste Sync from Sheet Tab */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSyncBusy(true);
+              setSyncResultMsg(null);
+              try {
+                const lines = manualPasteText
+                  .split(/\r?\n/)
+                  .map((l) => l.trim())
+                  .filter(Boolean);
+                const parsed = lines
+                  .filter((l, i) => !(i === 0 && l.toLowerCase().includes("delegate id")))
+                  .map((line) => {
+                    const cols = line.includes("\t") ? line.split("\t") : line.split(",");
+                    // Supports copying UNCSW/AIPPM tab rows directly:
+                    // S.No | Delegate ID | Portfolio | Delegate Name | Contact Number | Email | Institution | Allotment Status
+                    const hasSno = /^\d+(\.\d+)?$/.test((cols[0] || "").trim());
+                    const offset = hasSno ? 1 : 0;
+                    return {
+                      delegateId: (cols[offset] || "").trim(),
+                      portfolio: (cols[offset + 1] || "").trim(),
+                      fullName: (cols[offset + 2] || "").trim(),
+                      mobile: (cols[offset + 3] || "").trim(),
+                      email: (cols[offset + 4] || "").trim(),
+                      institution: (cols[offset + 5] || "").trim(),
+                      allotmentStatus: (cols[offset + 6] || "ALLOTTED").trim(),
+                      committeeCode: manualPasteCommittee
+                    };
+                  })
+                  .filter((r) => r.delegateId && r.email && r.fullName);
+
+                const res = await fetch("/api/tatva/sheets-sync", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "sync_tatva_delegates", delegates: parsed })
+                });
+                const d = await res.json();
+                setSyncResultMsg(
+                  res.ok
+                    ? `Synced ${parsed.length} rows (${manualPasteCommittee}): ${d.created} created, ${d.updated} updated.`
+                    : d.error || "Sync failed."
+                );
+                if (res.ok) setManualPasteText("");
+                await loadAll();
+              } finally {
+                setSyncBusy(false);
+              }
+            }}
+            className="p-6 rounded-2xl bg-[#0B1526] border border-slate-800 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Direct Paste Sync from UNCSW / AIPPM Sheet Tabs</h3>
+                <p className="text-xs text-slate-400">
+                  Copy rows directly from the UNCSW or AIPPM tabs of THE TATVA spreadsheet and paste below to sync immediately.
+                </p>
+              </div>
+              <select
+                value={manualPasteCommittee}
+                onChange={(e) => setManualPasteCommittee(e.target.value as "UNCSW" | "AIPPM")}
+                className="rounded-xl bg-[#070E1A] border border-slate-700 px-3 py-2 text-xs text-white"
+              >
+                <option value="UNCSW">UNCSW</option>
+                <option value="AIPPM">AIPPM</option>
+              </select>
+            </div>
+            <textarea
+              rows={4}
+              value={manualPasteText}
+              onChange={(e) => setManualPasteText(e.target.value)}
+              placeholder="Paste tab-separated or CSV rows copied from THE TATVA -> UNCSW or AIPPM sheet..."
+              className="w-full rounded-xl bg-[#070E1A] border border-slate-700 p-3 text-xs font-mono text-white"
+            />
+            <button
+              type="submit"
+              disabled={syncBusy || !manualPasteText.trim()}
+              className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-mono uppercase font-semibold"
+            >
+              Sync Pasted Rows
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* SYSTEM SETTINGS & EMERGENCY LOCKDOWN */}
       {activeTab === "settings" && (

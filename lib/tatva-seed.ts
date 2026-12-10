@@ -50,12 +50,11 @@ const DEFAULT_FLOORS = [
 ];
 
 export async function ensureTatvaSeeded() {
-  const existingCount = await prisma.tatvaCommittee.count();
-  if (existingCount > 0) return;
-
-  // 1. Create UNCSW and AIPPM Committees
-  const uncsw = await prisma.tatvaCommittee.create({
-    data: {
+  // 1. Ensure UNCSW and AIPPM Committees exist
+  const uncsw = await prisma.tatvaCommittee.upsert({
+    where: { code: "UNCSW" },
+    update: {},
+    create: {
       code: "UNCSW",
       name: "United Nations Commission on the Status of Women",
       description: "Global intergovernmental body dedicated to gender equality and the empowerment of women.",
@@ -63,83 +62,96 @@ export async function ensureTatvaSeeded() {
       deputyChairName: "Deputy Chairperson (UNCSW)",
       directChitEnabled: true,
       directChitPaused: false,
-      directChitInstructions: "Use Direct Chits only for requests that do not fall under the available Chit Floors."
+      directChitInstructions: "Use Direct Chits only for requests within your committee."
     }
   });
 
-  const aippm = await prisma.tatvaCommittee.create({
-    data: {
+  const aippm = await prisma.tatvaCommittee.upsert({
+    where: { code: "AIPPM" },
+    update: {},
+    create: {
       code: "AIPPM",
       name: "All India Political Parties Meet",
       description: "National parliamentary forum for deliberation on constitutional, legislative, and policy mandates.",
-      chairpersonName: "Moderator (AIPPM)",
-      deputyChairName: "Deputy Moderator (AIPPM)",
+      chairpersonName: "Chairperson (AIPPM)",
+      deputyChairName: "Deputy Chairperson (AIPPM)",
       directChitEnabled: true,
       directChitPaused: false,
-      directChitInstructions: "Use Direct Chits only for urgent or confidential matters outside predefined Chit Floors."
+      directChitInstructions: "Use Direct Chits only for communication within AIPPM."
     }
   });
 
-  // 2. Seed 9 default Chit Floors for both committees
+  // 2. Ensure 9 default Chit Floors exist for any committee without floors
   for (const committee of [uncsw, aippm]) {
-    for (const floor of DEFAULT_FLOORS) {
-      await prisma.tatvaChitFloor.create({
-        data: {
-          committeeId: committee.id,
-          name: floor.name,
-          description: floor.description,
-          instructions: floor.instructions,
-          status: "OPEN",
-          visibility: "VISIBLE",
-          maxLength: 2000,
-          isDefault: true
-        }
-      });
+    const floorCount = await prisma.tatvaChitFloor.count({ where: { committeeId: committee.id } });
+    if (floorCount === 0) {
+      for (const floor of DEFAULT_FLOORS) {
+        await prisma.tatvaChitFloor.create({
+          data: {
+            committeeId: committee.id,
+            name: floor.name,
+            description: floor.description,
+            instructions: floor.instructions,
+            status: "OPEN",
+            visibility: "VISIBLE",
+            maxLength: 2000,
+            isDefault: true
+          }
+        });
+      }
     }
   }
 
-  // 3. Seed System Configs
-  await prisma.tatvaSystemConfig.createMany({
-    data: [
-      { key: "EMERGENCY_LOCKDOWN", value: "false" },
-      { key: "EMERGENCY_LOCKDOWN_REASON", value: "" },
-      { key: "DRAFTS_ENABLED", value: "true" },
-      { key: "TESTING_ENABLED", value: "true" }
-    ]
-  });
+  // 3. Ensure System Configs exist
+  for (const cfg of [
+    { key: "EMERGENCY_LOCKDOWN", value: "false" },
+    { key: "EMERGENCY_LOCKDOWN_REASON", value: "" },
+    { key: "DRAFTS_ENABLED", value: "true" },
+    { key: "TESTING_ENABLED", value: "true" }
+  ]) {
+    await prisma.tatvaSystemConfig.upsert({
+      where: { key: cfg.key },
+      update: {},
+      create: cfg
+    });
+  }
 
-  // 4. Seed Secretariat, EB, and Delegate accounts
-  const secPrimary = await prisma.tatvaUser.create({
-    data: {
+  // 4. Ensure core SEC & EB accounts exist
+  const baselineUsers = [
+    {
       userCode: "TAT-SEC-001",
       fullName: "Yuveer Chhatwani",
       email: "yuveerchhatwani18@gmail.com",
       mobile: "9116502522",
       role: "SEC",
+      committeeId: null,
       portfolio: "Secretary-General",
-      ebTier: "CHAIRPERSON",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  await prisma.tatvaUser.create({
-    data: {
+      ebTitle: null,
+      ebTier: "CHAIRPERSON"
+    },
+    {
       userCode: "TAT-SEC-002",
       fullName: "THE TATVĀ Secretariat",
       email: "thevichaarcouncil@gmail.com",
       mobile: "9000000001",
       role: "SEC",
+      committeeId: null,
       portfolio: "Secretariat Command",
-      ebTier: "CHAIRPERSON",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  // UNCSW EB & Delegates (2 delegates for Direct Chit testing)
-  await prisma.tatvaUser.create({
-    data: {
+      ebTitle: null,
+      ebTier: "CHAIRPERSON"
+    },
+    {
+      userCode: "TAT-SEC-003",
+      fullName: "Yuveer Chhatwani (Founder)",
+      email: "yuveerji@gmail.com",
+      mobile: "9116956569",
+      role: "SEC",
+      committeeId: null,
+      portfolio: "Founder · Secretariat",
+      ebTitle: null,
+      ebTier: "CHAIRPERSON"
+    },
+    {
       userCode: "TAT-EB-UNCSW-01",
       fullName: "Ananya Sharma",
       email: "eb.uncsw@thevichaarcouncil.in",
@@ -148,14 +160,9 @@ export async function ensureTatvaSeeded() {
       committeeId: uncsw.id,
       portfolio: "Executive Board · UNCSW",
       ebTitle: "Chairperson",
-      ebTier: "CHAIRPERSON",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  await prisma.tatvaUser.create({
-    data: {
+      ebTier: "CHAIRPERSON"
+    },
+    {
       userCode: "TAT-EB-UNCSW-02",
       fullName: "Kabir Malhotra",
       email: "deputy.uncsw@thevichaarcouncil.in",
@@ -164,43 +171,9 @@ export async function ensureTatvaSeeded() {
       committeeId: uncsw.id,
       portfolio: "Executive Board · UNCSW",
       ebTitle: "Deputy Chairperson",
-      ebTier: "DEPUTY_CHAIRPERSON",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  await prisma.tatvaUser.create({
-    data: {
-      userCode: "TAT-DEL-UNCSW-01",
-      fullName: "Riya Verma",
-      email: "del.uncsw@thevichaarcouncil.in",
-      mobile: "9000000201",
-      role: "DEL",
-      committeeId: uncsw.id,
-      portfolio: "Republic of India",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  await prisma.tatvaUser.create({
-    data: {
-      userCode: "TAT-DEL-UNCSW-02",
-      fullName: "Meera Kapoor",
-      email: "del2.uncsw@thevichaarcouncil.in",
-      mobile: "9000000203",
-      role: "DEL",
-      committeeId: uncsw.id,
-      portfolio: "French Republic",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  // AIPPM EB & Delegates (2 delegates for Direct Chit testing)
-  await prisma.tatvaUser.create({
-    data: {
+      ebTier: "DEPUTY_CHAIRPERSON"
+    },
+    {
       userCode: "TAT-EB-AIPPM-01",
       fullName: "Raghavendra Singh",
       email: "eb.aippm@thevichaarcouncil.in",
@@ -209,14 +182,9 @@ export async function ensureTatvaSeeded() {
       committeeId: aippm.id,
       portfolio: "Executive Board · AIPPM",
       ebTitle: "Chairperson",
-      ebTier: "CHAIRPERSON",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
-
-  await prisma.tatvaUser.create({
-    data: {
+      ebTier: "CHAIRPERSON"
+    },
+    {
       userCode: "TAT-EB-AIPPM-02",
       fullName: "Nandini Joshi",
       email: "deputy.aippm@thevichaarcouncil.in",
@@ -225,53 +193,44 @@ export async function ensureTatvaSeeded() {
       committeeId: aippm.id,
       portfolio: "Executive Board · AIPPM",
       ebTitle: "Deputy Chairperson",
-      ebTier: "DEPUTY_CHAIRPERSON",
-      status: "ACTIVE",
-      isVerified: true
+      ebTier: "DEPUTY_CHAIRPERSON"
     }
-  });
+  ];
 
-  await prisma.tatvaUser.create({
-    data: {
-      userCode: "TAT-DEL-AIPPM-01",
-      fullName: "Aarav Mehta",
-      email: "del.aippm@thevichaarcouncil.in",
-      mobile: "9000000202",
-      role: "DEL",
-      committeeId: aippm.id,
-      portfolio: "Minister of Parliamentary Affairs",
-      status: "ACTIVE",
-      isVerified: true
-    }
-  });
+  let secAuthor = await prisma.tatvaUser.findFirst({ where: { role: "SEC" } });
 
-  await prisma.tatvaUser.create({
-    data: {
-      userCode: "TAT-DEL-AIPPM-02",
-      fullName: "Vikramaditya Rao",
-      email: "del2.aippm@thevichaarcouncil.in",
-      mobile: "9000000204",
-      role: "DEL",
-      committeeId: aippm.id,
-      portfolio: "Leader of the Opposition",
-      status: "ACTIVE",
-      isVerified: true
+  for (const u of baselineUsers) {
+    const existing = await prisma.tatvaUser.findFirst({
+      where: { OR: [{ email: u.email }, { userCode: u.userCode }] }
+    });
+    if (!existing) {
+      const created = await prisma.tatvaUser.create({
+        data: {
+          ...u,
+          status: "ACTIVE",
+          isVerified: true
+        }
+      });
+      if (!secAuthor && created.role === "SEC") secAuthor = created;
     }
-  });
+  }
 
   // 5. Initial Conference-Wide Welcome Announcement
-  await prisma.tatvaAnnouncement.create({
-    data: {
-      title: "Welcome to THE TATVĀ CHIT SYSTEM (20 December 2026)",
-      message:
-        "Digital chit submission is now active for UNCSW and AIPPM. Delegates may submit chits through open Chit Floors or Direct Chits when enabled by your Executive Board.",
-      priority: "IMPORTANT",
-      scope: "CONFERENCE",
-      isPinned: true,
-      authorId: secPrimary.id,
-      authorName: secPrimary.fullName
-    }
-  });
+  const annCount = await prisma.tatvaAnnouncement.count();
+  if (annCount === 0 && secAuthor) {
+    await prisma.tatvaAnnouncement.create({
+      data: {
+        title: "Welcome to THE TATVĀ CHIT SYSTEM (20 December 2026)",
+        message:
+          "Digital chit submission is now active for UNCSW and AIPPM. Delegates may submit committee chits through open Chit Floors or correspond directly with fellow committee delegates via Direct Chits.",
+        priority: "IMPORTANT",
+        scope: "CONFERENCE",
+        isPinned: true,
+        authorId: secAuthor.id,
+        authorName: secAuthor.fullName
+      }
+    });
+  }
 }
 
 /**
