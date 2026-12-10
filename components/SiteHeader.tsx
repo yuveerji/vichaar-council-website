@@ -69,8 +69,15 @@ export default function SiteHeader() {
         ["yuveerchhatwani18@gmail.com", "chhatwaniyuveer@gmail.com", "founder@thevichaarcouncil.in"].includes(participant.email?.toLowerCase() || ""))
   );
 
-  const isHomePage = pathname === "/";
-  const showSolidHeader = !isHomePage || isScrolled;
+  const isLightTopPage =
+    pathname.startsWith("/privacy") ||
+    pathname.startsWith("/refund-policy") ||
+    pathname.startsWith("/terms") ||
+    pathname.startsWith("/verify") ||
+    pathname.startsWith("/research/") ||
+    pathname.endsWith("/confirmation");
+
+  const showSolidHeader = isLightTopPage || isScrolled || mobileMenuOpen;
 
   // Check authentication status on mount & pathname changes
   useEffect(() => {
@@ -110,11 +117,17 @@ export default function SiteHeader() {
 
   useEffect(() => {
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 20);
+      const y = Math.max(
+        window.scrollY || 0,
+        document.documentElement?.scrollTop || 0,
+        document.body?.scrollTop || 0
+      );
+      setIsScrolled(y > 60);
     };
-    window.addEventListener("scroll", handleScroll);
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+  }, [pathname]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -184,7 +197,7 @@ export default function SiteHeader() {
   return (
     <header
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 text-warmwhite print:hidden ${
-        isHomePage && !isScrolled && !mobileMenuOpen
+        !showSolidHeader
           ? "bg-transparent border-b border-transparent shadow-none"
           : "bg-[#070E1A]/95 border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.7)] backdrop-blur-xl"
       }`}

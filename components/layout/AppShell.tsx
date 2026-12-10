@@ -6,7 +6,10 @@ import SiteFooter from "@/components/SiteFooter";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isPortal = pathname.startsWith("/admin") || pathname.startsWith("/my-vichaar");
+  const isPortal =
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/my-vichaar") ||
+    pathname.startsWith("/tatva");
 
   if (isPortal) {
     return <>{children}</>;
