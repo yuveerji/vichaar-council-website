@@ -69,7 +69,10 @@ export default function TatvaTestStandaloneClient({ user }: TatvaTestStandaloneC
               <FlaskConical className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-300 font-semibold">
+              <div
+                style={{ fontFamily: "var(--font-cinzel), Cinzel, serif" }}
+                className="text-xs uppercase tracking-[0.2em] text-amber-300 font-bold"
+              >
                 THE TATVĀ · TEST THE PORTAL (/tatva/test)
               </div>
               <div className="text-sm font-bold text-white">

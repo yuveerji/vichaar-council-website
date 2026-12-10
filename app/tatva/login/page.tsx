@@ -130,10 +130,16 @@ export default function TatvaLoginPage() {
       <div className="w-full max-w-md space-y-6">
         {/* Official THE TATVĀ Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0F1B33] border border-slate-700 text-[11px] font-mono uppercase tracking-[0.22em] text-slate-300">
+          <div
+            style={{ fontFamily: "var(--font-cinzel), Cinzel, serif" }}
+            className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0F1B33] border border-slate-700 text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-200"
+          >
             <span>THE TATVĀ · 20 DECEMBER 2026</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+          <h1
+            style={{ fontFamily: "var(--font-cinzel), Cinzel, serif" }}
+            className="text-3xl sm:text-4xl font-bold tracking-[0.06em] text-white"
+          >
             THE CHIT SYSTEM
           </h1>
           <p className="text-xs font-mono uppercase tracking-[0.2em] text-blue-400">

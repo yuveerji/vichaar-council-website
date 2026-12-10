@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import AppShell from "@/components/layout/AppShell";
-import { display, editorial, sans, hindi } from "@/lib/fonts";
+import { display, editorial, sans, hindi, cinzel } from "@/lib/fonts";
 
 export const viewport: Viewport = {
   themeColor: "#101827",
@@ -68,7 +68,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${display.variable} ${editorial.variable} ${sans.variable} ${hindi.variable}`}
+      className={`${display.variable} ${editorial.variable} ${sans.variable} ${hindi.variable} ${cinzel.variable}`}
     >
       <body className={`${sans.className} font-sans bg-warmwhite text-charcoal antialiased relative`}>
         <AppShell>{children}</AppShell>

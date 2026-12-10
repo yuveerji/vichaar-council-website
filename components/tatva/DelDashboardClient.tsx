@@ -330,7 +330,10 @@ export default function DelDashboardClient({ initialUser }: { initialUser: DelUs
       {activeTab === "overview" && (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-[#0B1526] border border-slate-800 shadow-xl">
-            <div className="text-xs font-mono uppercase tracking-[0.2em] text-blue-400">
+            <div
+              style={{ fontFamily: "var(--font-cinzel), Cinzel, serif" }}
+              className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-400"
+            >
               THE TATVĀ · 20 DECEMBER 2026
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-white mt-1">

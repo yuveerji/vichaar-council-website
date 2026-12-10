@@ -464,7 +464,10 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
             <div className="text-xs font-mono uppercase tracking-[0.2em] text-purple-300">
               SECRETARIAT PLATFORM COMMAND
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white mt-1">
+            <h1
+              style={{ fontFamily: "var(--font-cinzel), Cinzel, serif" }}
+              className="text-2xl sm:text-3xl font-bold tracking-[0.04em] text-white mt-1"
+            >
               THE TATVĀ — Central Governance
             </h1>
             <p className="text-xs text-slate-300 mt-1">

@@ -381,11 +381,12 @@ export async function sendTatvaOtpEmail({
 }) {
   const scopeLabel = committeeCode ? `${role} · ${committeeCode}` : role;
   const html = `
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&display=swap" rel="stylesheet">
   <div style="background-color:#070E1A;padding:36px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#F8FAFC;">
     <div style="max-width:520px;margin:0 auto;background-color:#0F172A;border:1px solid #1E293B;border-radius:14px;overflow:hidden;">
       <div style="padding:24px 28px;border-bottom:1px solid #1E293B;background:linear-gradient(135deg,#070E1A 0%,#101D36 100%);">
-        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#60A5FA;font-weight:700;">ZENVITRA · THE TATVĀ</div>
-        <div style="font-size:20px;font-weight:700;color:#FFFFFF;margin-top:4px;letter-spacing:0.04em;">THE TATVĀ CHIT SYSTEM</div>
+        <div style="font-family:'Cinzel',Georgia,'Times New Roman',serif;font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#60A5FA;font-weight:700;">ZENVITRA · THE TATVĀ</div>
+        <div style="font-family:'Cinzel',Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;color:#FFFFFF;margin-top:4px;letter-spacing:0.08em;">THE TATVĀ CHIT SYSTEM</div>
         <div style="font-size:12px;color:#94A3B8;margin-top:2px;">20 December 2026 · UNCSW &amp; AIPPM</div>
       </div>
       <div style="padding:28px;">

@@ -102,7 +102,10 @@ export default function TatvaShell({
               <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-blue-400 font-semibold">
                 ZENVITRA · 20 DEC 2026
               </div>
-              <div className="text-lg font-bold tracking-wide text-white mt-0.5">
+              <div
+                style={{ fontFamily: "var(--font-cinzel), Cinzel, serif" }}
+                className="text-lg font-bold tracking-[0.12em] text-white mt-0.5"
+              >
                 THE TATVĀ
               </div>
               <div className="text-[11px] font-mono text-slate-400">
