@@ -2,179 +2,177 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { getTestingPortalStatus, logTatvaAudit, requireTatvaUser } from "@/lib/tatva-auth";
 
-export type TestModuleStatus =
+type PhaseStatus =
   | "NOT_STARTED"
   | "IN_PROGRESS"
-  | "COMPLETED"
-  | "ISSUE_REPORTED"
+  | "PASSED"
+  | "FAILED"
   | "NEEDS_RETEST";
 
-export interface TestModuleDefinition {
+interface TestingPhaseDefinition {
   id: string;
+  number: number;
   code: string;
-  label: string;
-  purpose: string;
-  scenarios: string[];
+  title: string;
+  whatToTest: string;
+  tasks: string[];
   expectedResult: string;
+  simulator?: "floors" | "chits" | "direct" | "eb-ops" | null;
 }
 
-const TEST_MODULES: TestModuleDefinition[] = [
+const TESTING_PHASES: TestingPhaseDefinition[] = [
   {
-    id: "mod_01_login",
-    code: "MODULE 01",
-    label: "Email Verification Login",
-    purpose: "Verify passwordless email OTP login, expiry, cooldowns, and role-based redirection.",
-    scenarios: [
-      "Email format validation & unregistered account rejection",
-      "6-digit OTP verification, incorrect code & 5-attempt lockout",
-      "45s resend cooldown & 5-minute expiry",
-      "Role-based redirection (SEC / EB / DEL)"
+    id: "phase_01",
+    number: 1,
+    code: "PHASE 01",
+    title: "ACCESS & AUTHENTICATION",
+    whatToTest:
+      "Verify passwordless email OTP authentication, validation, resend cooldowns, expiry handling, and role-based dashboard redirection.",
+    tasks: [
+      "Enter a registered test email address",
+      "Click SEND EMAIL VERIFICATION",
+      "Check the verification email and enter the correct 6-digit OTP",
+      "Try an incorrect OTP and confirm error + attempt counter",
+      "Test expired OTP handling and resend verification cooldown (45s)",
+      "Verify correct role-based redirection (SEC / EB / DEL)"
     ],
-    expectedResult: "Only authorised test accounts enter the testing dashboard after verification."
+    expectedResult:
+      "Only authorised accounts receive OTPs, invalid/expired codes are rejected, and verified users land on their assigned dashboard.",
+    simulator: null
   },
   {
-    id: "mod_02_navigation",
-    code: "MODULE 02",
-    label: "Dashboard Navigation",
-    purpose: "Verify role-specific sidebars, overview metrics, responsiveness, and session logout.",
-    scenarios: [
-      "SEC, UNCSW EB, and AIPPM EB navigation & access boundaries",
-      "Overview metrics & mobile drawer layout",
-      "Auto-logout on tab switch, tab close, or /tatva return"
+    id: "phase_02",
+    number: 2,
+    code: "PHASE 02",
+    title: "DASHBOARD & ACCOUNT",
+    whatToTest:
+      "Verify dashboard navigation, profile details, role permissions, committee access boundaries, and session logout/expiry.",
+    tasks: [
+      "Verify all sidebar navigation items for your role load cleanly",
+      "Check profile information (name, user ID, role, committee/portfolio)",
+      "Verify role-specific permissions (no restricted controls visible)",
+      "Verify committee access scope matches assignment",
+      "Test logout and automatic session expiry / test-mode isolation"
     ],
-    expectedResult: "Users only see features permitted by their assigned role."
+    expectedResult:
+      "Each role sees only its authorised navigation, accurate profile data, and clean logout/session enforcement.",
+    simulator: null
   },
   {
-    id: "mod_03_floors",
-    code: "MODULE 03",
-    label: "Chit Floor Manager",
-    purpose: "Verify Chit Floor creation, editing, status controls (OPEN/CLOSED/PAUSED/ARCHIVED), and visibility.",
-    scenarios: [
-      "Create custom floor as Chairperson / Deputy Chairperson",
-      "Open, close, pause, and archive test floors",
-      "Verify CLOSED label visibility to delegates"
+    id: "phase_03",
+    number: 3,
+    code: "PHASE 03",
+    title: "CHIT FLOOR MANAGEMENT",
+    whatToTest:
+      "Verify Chit Floor viewing, custom floor creation, instruction editing, OPEN/CLOSED/PAUSED controls, scheduling/archiving, and CLOSED floor visibility.",
+    tasks: [
+      "View existing default Chit Floors",
+      "Create a custom test Chit Floor below",
+      "Edit floor description / delegate instructions",
+      "Toggle floor status between OPEN, CLOSED, and PAUSED",
+      "Test floor scheduling and archiving behaviour",
+      "Verify CLOSED floors remain visible to delegates with a CLOSED label"
     ],
-    expectedResult: "Only authorised users perform permitted floor actions and records stay preserved."
+    expectedResult:
+      "Authorised EB/SEC can manage custom and default floors; CLOSED floors remain visible while blocking new submissions.",
+    simulator: "floors"
   },
   {
-    id: "mod_04_submission",
-    code: "MODULE 04",
-    label: "Chit Submission",
-    purpose: "Verify delegate-to-EB submission workflow, TEST- ID generation, and closed floor blocking.",
-    scenarios: [
-      "Select open floor, read instructions, and submit test Chit",
-      "Verify unique TEST-UNCSW / TEST-AIPPM ID generation",
-      "Confirm closed floor blocks new submissions"
+    id: "phase_04",
+    number: 4,
+    code: "PHASE 04",
+    title: "DELEGATE CHIT SUBMISSION",
+    whatToTest:
+      "Verify selecting an open Chit Floor, submitting a test Chit, unique TEST- ID generation, submission limits, closed-floor blocking, and EB inbox delivery.",
+    tasks: [
+      "Select an open Chit Floor and review its instructions",
+      "Submit a simulated test Chit below",
+      "Verify unique TEST-UNCSW / TEST-AIPPM Chit ID generation",
+      "Test delegate submission limits (when enabled)",
+      "Verify submissions to CLOSED floors are rejected",
+      "Confirm the submitted test Chit appears in the committee EB inbox"
     ],
-    expectedResult: "Valid submission creates a unique TEST- Chit in the correct committee EB inbox."
+    expectedResult:
+      "Valid submissions generate unique TEST- IDs and appear in the correct committee inbox; closed floors and limits block excess submissions.",
+    simulator: "chits"
   },
   {
-    id: "mod_05_direct_chits",
-    code: "MODULE 05",
-    label: "Direct Chits",
-    purpose: "Verify private delegate-to-delegate Direct Chits are invisible to EB and auditable by SEC.",
-    scenarios: [
-      "Send & receive simulated Direct Chit within same committee",
-      "Verify EB cannot read Direct Chit content",
-      "Verify cross-committee Direct Chits are blocked and SEC retains oversight"
+    id: "phase_05",
+    number: 5,
+    code: "PHASE 05",
+    title: "DIRECT CHITS",
+    whatToTest:
+      "Verify delegate-to-delegate Direct Chits, sent/received folders, read status, EB blindness, SEC audited oversight, and committee isolation.",
+    tasks: [
+      "Send a simulated delegate-to-delegate Direct Chit below",
+      "Verify received and sent Direct Chit folders",
+      "Check read status tracking",
+      "Verify Executive Board accounts cannot view Direct Chit content",
+      "Verify Secretariat retains audited oversight across committees",
+      "Confirm cross-committee Direct Chits (UNCSW ↔ AIPPM) are blocked"
     ],
-    expectedResult: "Same-committee delegates communicate privately; EB has zero access; SEC has audited oversight."
+    expectedResult:
+      "Delegates communicate privately within their own committee; EB has zero access; SEC has audited oversight.",
+    simulator: "direct"
   },
   {
-    id: "mod_06_internal_notes",
-    code: "MODULE 06",
-    label: "Internal EB Notes",
-    purpose: "Verify configurable internal EB note visibility (Entire EB vs Assigned) and SEC access.",
-    scenarios: [
-      "Add private internal note on a test Chit",
-      "Toggle Entire EB vs Assigned EB visibility and SEC access",
-      "Confirm delegates never see internal notes"
+    id: "phase_06",
+    number: 6,
+    code: "PHASE 06",
+    title: "EB OPERATIONS & PERMISSIONS",
+    whatToTest:
+      "Verify EB Chit lifecycle actions, internal notes visibility settings, SEC access toggles, and Chairperson/SEC floor override permissions.",
+    tasks: [
+      "Reply to a simulated test Chit below",
+      "Request clarification from delegate",
+      "Forward an escalated test Chit to Secretariat",
+      "Resolve and decline a Chit with explanation",
+      "Test Internal Notes visibility (Entire EB vs Assigned EB only)",
+      "Test SEC access toggle for internal notes",
+      "Verify Chairperson / SEC floor override permissions"
     ],
-    expectedResult: "System enforces selected visibility configuration and keeps notes private from delegates."
+    expectedResult:
+      "All lifecycle transitions update status history, internal notes stay hidden from delegates, and configured visibility rules apply.",
+    simulator: "eb-ops"
   },
   {
-    id: "mod_07_limits",
-    code: "MODULE 07",
-    label: "Delegate Submission Limits",
-    purpose: "Verify configurable per-delegate submission limits and reset windows.",
-    scenarios: [
-      "Enable/disable submission limits & set max Chits",
-      "Configure overall vs per-floor limits",
-      "Verify submission blocks once limit is reached"
+    id: "phase_07",
+    number: 7,
+    code: "PHASE 07",
+    title: "NOTIFICATIONS & COMMUNICATION",
+    whatToTest:
+      "Verify in-app Chit, Direct Chit, announcement, and floor status notifications, read/unread state, and search/filter controls.",
+    tasks: [
+      "Verify Chit submission and reply notifications",
+      "Verify Direct Chit arrival notifications (without exposing content to EB)",
+      "Publish and pin a test announcement",
+      "Verify floor open/close notifications",
+      "Test notification read/unread badges and mark-all-read",
+      "Test search by Chit ID, delegate, and status/floor filters"
     ],
-    expectedResult: "Active EB-configured submission limits are enforced server-side."
+    expectedResult:
+      "Notifications reach only intended recipients without touching real delegates, and search/filters respect role permissions.",
+    simulator: null
   },
   {
-    id: "mod_08_replies_forwarding",
-    code: "MODULE 08",
-    label: "Chit Replies and Forwarding",
-    purpose: "Verify EB and SEC lifecycle transitions (Replied, Forwarded to SEC, Resolved, Declined, Reopened).",
-    scenarios: [
-      "Reply to simulated Chit & request clarification",
-      "Forward Chit to SEC & review escalation as SEC",
-      "Resolve, decline with explanation, and verify status history"
+    id: "phase_08",
+    number: 8,
+    code: "PHASE 08",
+    title: "SECURITY & FINAL VERIFICATION",
+    whatToTest:
+      "Verify strict UNCSW/AIPPM isolation, unauthorised/suspended account blocks, session security, audit logs, and test/production data separation.",
+    tasks: [
+      "Verify UNCSW and AIPPM records are strictly isolated",
+      "Verify delegates and unregistered emails cannot access /tatva/test",
+      "Verify suspended accounts are blocked immediately",
+      "Verify auto-logout on tab switch/close and session security",
+      "Inspect audit logs for administrative actions",
+      "Confirm zero test records appear in production tables",
+      "Proceed to Final Testing Review & submit committee report"
     ],
-    expectedResult: "Every action updates status and preserves chronological history."
-  },
-  {
-    id: "mod_09_notifications",
-    code: "MODULE 09",
-    label: "Notifications",
-    purpose: "Verify in-app notifications reach only intended test users and never real delegates.",
-    scenarios: [
-      "Trigger new Chit, reply, escalation, and floor status notifications",
-      "Verify unread badge & mark-all-read behaviour",
-      "Confirm zero notifications reach live conference delegates"
-    ],
-    expectedResult: "Notifications are isolated to intended simulated recipients."
-  },
-  {
-    id: "mod_10_isolation",
-    code: "MODULE 10",
-    label: "Committee Isolation",
-    purpose: "Verify strict server-side isolation between UNCSW and AIPPM.",
-    scenarios: [
-      "Verify UNCSW EB cannot view AIPPM Chits, floors, or delegates",
-      "Verify AIPPM EB cannot view UNCSW records",
-      "Verify only SEC can view both committees"
-    ],
-    expectedResult: "Cross-committee access is denied server-side."
-  },
-  {
-    id: "mod_11_announcements",
-    code: "MODULE 11",
-    label: "Announcements",
-    purpose: "Verify conference-wide, committee-specific, and role-specific announcements & pinning.",
-    scenarios: [
-      "Publish & pin committee announcement",
-      "Target specific role or committee",
-      "Verify visibility to intended audience"
-    ],
-    expectedResult: "Announcements appear only to the targeted audience."
-  },
-  {
-    id: "mod_12_search",
-    code: "MODULE 12",
-    label: "Search and Filters",
-    purpose: "Verify Chit ID, delegate name, floor, and status filtering respects role permissions.",
-    scenarios: [
-      "Search by TEST- Chit ID, delegate, and subject",
-      "Filter by floor, status, and committee",
-      "Confirm EB search never returns Direct Chits"
-    ],
-    expectedResult: "Search results strictly respect the logged-in user's role and committee."
-  },
-  {
-    id: "mod_13_security",
-    code: "MODULE 13",
-    label: "Security and Permissions",
-    purpose: "Verify access boundaries, audit logs, session revocation, and test/production separation.",
-    scenarios: [
-      "Verify suspended account & delegate access to /tatva/test are blocked",
-      "Verify test resets do not affect production records",
-      "Verify audit logs record administrative actions"
-    ],
-    expectedResult: "No user can exceed authorised permissions or alter production data."
+    expectedResult:
+      "All security boundaries, isolation rules, and audit logs hold firm with zero impact on production conference data.",
+    simulator: null
   }
 ];
 
@@ -194,25 +192,35 @@ const ISSUES_CONFIG_KEY = "TEST_PORTAL_ISSUES_JSON";
 const FINAL_REPORTS_CONFIG_KEY = "TEST_PORTAL_FINAL_REPORTS_JSON";
 const READINESS_CONFIG_KEY = "TEST_PORTAL_READINESS_JSON";
 
-function parseProgressRecord(rawJson?: string | null): Record<string, TestModuleStatus> {
-  if (!rawJson) return {};
+interface JourneyState {
+  currentPhase: number; // 1..8, or 9 for Review screen
+  phaseStatuses: Record<string, PhaseStatus>;
+  checkedTasks: Record<string, number[]>;
+  failedTasks: Record<string, number[]>;
+}
+
+function parseJourneyState(rawJson?: string | null): JourneyState {
+  const empty: JourneyState = {
+    currentPhase: 1,
+    phaseStatuses: {},
+    checkedTasks: {},
+    failedTasks: {}
+  };
+  if (!rawJson) return empty;
   try {
     const parsed = JSON.parse(rawJson);
-    if (Array.isArray(parsed)) {
-      const map: Record<string, TestModuleStatus> = {};
-      for (const id of parsed) map[String(id)] = "COMPLETED";
-      return map;
-    }
-    if (parsed && typeof parsed === "object" && parsed.moduleStatuses) {
-      return parsed.moduleStatuses;
-    }
-    if (parsed && typeof parsed === "object") {
-      return parsed;
+    if (parsed && typeof parsed === "object" && parsed.phaseStatuses) {
+      return {
+        currentPhase: Number(parsed.currentPhase) || 1,
+        phaseStatuses: parsed.phaseStatuses || {},
+        checkedTasks: parsed.checkedTasks || {},
+        failedTasks: parsed.failedTasks || {}
+      };
     }
   } catch {
     // ignore malformed json
   }
-  return {};
+  return empty;
 }
 
 async function getJsonConfig<T>(key: string, fallback: T): Promise<T> {
@@ -277,10 +285,10 @@ export async function GET(req: NextRequest) {
     )
   ]);
 
-  const moduleStatuses = parseProgressRecord(myProgress?.completedStepsJson);
-  const completedSteps = Object.entries(moduleStatuses)
-    .filter(([, s]) => s === "COMPLETED")
-    .map(([k]) => k);
+  const journey = parseJourneyState(myProgress?.completedStepsJson);
+  const completedPhasesCount = TESTING_PHASES.filter(
+    (p) => journey.phaseStatuses[p.id] === "PASSED"
+  ).length;
 
   const visibleIssues =
     user.role === "SEC"
@@ -289,11 +297,11 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     testingStatus: status,
-    checklistSteps: TEST_MODULES.map((m) => ({ id: m.id, label: `${m.code}: ${m.label}` })),
-    modules: TEST_MODULES,
+    phases: TESTING_PHASES,
+    journey,
+    completedPhasesCount,
+    totalPhases: TESTING_PHASES.length,
     simulatedAccounts: SIMULATED_TEST_ACCOUNTS,
-    moduleStatuses,
-    completedSteps,
     testFloors,
     testChits,
     testDirectChits,
@@ -305,9 +313,14 @@ export async function GET(req: NextRequest) {
         : finalReports.filter((r) => r.committeeCode === (user.committee?.code || "UNCSW")),
     readiness,
     allProgress: allProgress.map((p) => {
-      const statuses = parseProgressRecord(p.completedStepsJson);
-      const doneCount = Object.values(statuses).filter((s) => s === "COMPLETED").length;
-      return { ...p, moduleStatuses: statuses, completedCount: doneCount };
+      const j = parseJourneyState(p.completedStepsJson);
+      const passedCount = TESTING_PHASES.filter((ph) => j.phaseStatuses[ph.id] === "PASSED").length;
+      return {
+        ...p,
+        journey: j,
+        passedCount,
+        totalPhases: TESTING_PHASES.length
+      };
     }),
     testAuditLogs
   });
@@ -320,7 +333,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || "").toUpperCase();
 
-  // SEC administrative testing controls
+  // SEC administrative controls (do not delete saved progress on toggle off)
   if (user.role === "SEC" && action === "SEC_TOGGLE_TESTING") {
     const enable = Boolean(body.enabled);
     await prisma.tatvaSystemConfig.upsert({
@@ -334,7 +347,7 @@ export async function POST(req: NextRequest) {
         actorName: user.fullName,
         actorRole: "SEC",
         action: enable ? "SEC_ENABLE_TESTING" : "SEC_DISABLE_TESTING",
-        details: `Testing portal set to ${enable ? "ENABLED" : "DISABLED"}`
+        details: `Testing portal set to ${enable ? "ENABLED" : "DISABLED"} (saved progress preserved)`
       }
     });
     await logTatvaAudit({
@@ -365,15 +378,6 @@ export async function POST(req: NextRequest) {
       update: { value: newDeadlineIso },
       create: { key: "TESTING_DEADLINE_OVERRIDE", value: newDeadlineIso }
     });
-    await logTatvaAudit({
-      actorId: user.id,
-      actorName: user.fullName,
-      actorRole: "SEC",
-      action: "EXTEND_TEST_PORTAL_DEADLINE",
-      targetType: "TatvaSystemConfig",
-      newValue: newDeadlineIso,
-      reason: String(body.reason || "Authorised pre-deadline extension")
-    });
     return NextResponse.json({ success: true, newDeadlineIso });
   }
 
@@ -393,15 +397,36 @@ export async function POST(req: NextRequest) {
         actorName: user.fullName,
         actorRole: "SEC",
         action: "SEC_RESET_TEST_DATA",
-        details: "Cleared simulated test chits, floors, direct chits, issues, reports, and progress. Production unaffected."
+        details: "Cleared all simulated test records and phase progress. Production untouched."
       }
     });
-    await logTatvaAudit({
-      actorId: user.id,
-      actorName: user.fullName,
-      actorRole: "SEC",
-      action: "RESET_TEST_ENVIRONMENT",
-      targetType: "TatvaTestEnvironment"
+    return NextResponse.json({ success: true });
+  }
+
+  if (user.role === "SEC" && action === "SEC_REOPEN_PHASE") {
+    const targetUserId = String(body.userId || "").trim();
+    const phaseId = String(body.phaseId || "").trim();
+    const existing = await prisma.tatvaTestProgress.findUnique({ where: { userId: targetUserId } });
+    if (!existing) {
+      return NextResponse.json({ error: "Tester progress record not found." }, { status: 404 });
+    }
+    const j = parseJourneyState(existing.completedStepsJson);
+    j.phaseStatuses[phaseId] = "NEEDS_RETEST";
+    const phaseDef = TESTING_PHASES.find((p) => p.id === phaseId);
+    if (phaseDef) j.currentPhase = phaseDef.number;
+    await prisma.tatvaTestProgress.update({
+      where: { userId: targetUserId },
+      data: { completedStepsJson: JSON.stringify(j) }
+    });
+    await prisma.tatvaTestAuditLog.create({
+      data: {
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: "SEC",
+        committeeCode: existing.committeeCode,
+        action: "SEC_REOPEN_PHASE",
+        details: `Reopened ${phaseId} for retesting`
+      }
     });
     return NextResponse.json({ success: true });
   }
@@ -416,14 +441,6 @@ export async function POST(req: NextRequest) {
       updatedAt: new Date().toISOString()
     };
     await setJsonConfig(READINESS_CONFIG_KEY, updated);
-    await logTatvaAudit({
-      actorId: user.id,
-      actorName: user.fullName,
-      actorRole: "SEC",
-      action: "SET_SYSTEM_READINESS",
-      targetType: "TatvaTestEnvironment",
-      newValue: readinessStatus
-    });
     return NextResponse.json({ readiness: updated });
   }
 
@@ -441,9 +458,7 @@ export async function POST(req: NextRequest) {
     const nextStatus = validStatuses.includes(body.status) ? body.status : "UNDER_REVIEW";
     const issues = await getJsonConfig<any[]>(ISSUES_CONFIG_KEY, []);
     const idx = issues.findIndex((i) => i.id === issueId);
-    if (idx < 0) {
-      return NextResponse.json({ error: "Test issue not found." }, { status: 404 });
-    }
+    if (idx < 0) return NextResponse.json({ error: "Test issue not found." }, { status: 404 });
     issues[idx] = {
       ...issues[idx],
       status: nextStatus,
@@ -454,13 +469,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ issue: issues[idx] });
   }
 
-  // Enforce automatic deadline closure for all interactive test actions
+  // Enforce automatic deadline closure for interactive journey actions
   const testingStatus = await getTestingPortalStatus();
   if (!testingStatus.isOpen) {
     return NextResponse.json(
-      {
-        error: `${testingStatus.closureTitle}: ${testingStatus.closureMessage}`
-      },
+      { error: `${testingStatus.closureTitle}: ${testingStatus.closureMessage}` },
       { status: 403 }
     );
   }
@@ -470,40 +483,112 @@ export async function POST(req: NextRequest) {
       ? body.committeeCode
       : user.committee?.code || "UNCSW";
 
-  const setModuleStatus = async (moduleId: string, nextStatus: TestModuleStatus) => {
+  const saveJourney = async (mutator: (j: JourneyState) => void) => {
     const existing = await prisma.tatvaTestProgress.findUnique({ where: { userId: user.id } });
-    const statuses = parseProgressRecord(existing?.completedStepsJson);
-    statuses[moduleId] = nextStatus;
+    const j = parseJourneyState(existing?.completedStepsJson);
+    mutator(j);
     await prisma.tatvaTestProgress.upsert({
       where: { userId: user.id },
-      update: { completedStepsJson: JSON.stringify({ moduleStatuses: statuses }), committeeCode },
+      update: { completedStepsJson: JSON.stringify(j), committeeCode },
       create: {
         userId: user.id,
         committeeCode,
         userRole: user.role,
-        completedStepsJson: JSON.stringify({ moduleStatuses: statuses })
+        completedStepsJson: JSON.stringify(j)
       }
     });
-    return statuses;
+    return j;
   };
 
-  if (action === "SET_MODULE_STATUS" || action === "TOGGLE_CHECKLIST_STEP") {
-    const moduleId = String(body.moduleId || body.stepId || "");
-    const allowed: TestModuleStatus[] = [
-      "NOT_STARTED",
-      "IN_PROGRESS",
-      "COMPLETED",
-      "ISSUE_REPORTED",
-      "NEEDS_RETEST"
-    ];
-    let targetStatus: TestModuleStatus = allowed.includes(body.status) ? body.status : "COMPLETED";
-    if (action === "TOGGLE_CHECKLIST_STEP") {
-      const existing = await prisma.tatvaTestProgress.findUnique({ where: { userId: user.id } });
-      const current = parseProgressRecord(existing?.completedStepsJson)[moduleId];
-      targetStatus = current === "COMPLETED" ? "NOT_STARTED" : "COMPLETED";
+  if (action === "TOGGLE_PHASE_TASK") {
+    const phaseId = String(body.phaseId || "");
+    const taskIndex = Number(body.taskIndex);
+    const result = String(body.result || "PASS").toUpperCase(); // "PASS" | "FAIL" | "CLEAR"
+    const journey = await saveJourney((j) => {
+      const passed = new Set(j.checkedTasks[phaseId] || []);
+      const failed = new Set(j.failedTasks[phaseId] || []);
+      if (result === "PASS") {
+        passed.add(taskIndex);
+        failed.delete(taskIndex);
+      } else if (result === "FAIL") {
+        failed.add(taskIndex);
+        passed.delete(taskIndex);
+        j.phaseStatuses[phaseId] = "FAILED";
+      } else {
+        passed.delete(taskIndex);
+        failed.delete(taskIndex);
+      }
+      j.checkedTasks[phaseId] = Array.from(passed);
+      j.failedTasks[phaseId] = Array.from(failed);
+      if (j.phaseStatuses[phaseId] !== "PASSED" && j.phaseStatuses[phaseId] !== "FAILED") {
+        j.phaseStatuses[phaseId] = "IN_PROGRESS";
+      }
+      // If a task was marked failed, phase cannot remain PASSED
+      if (failed.size > 0 && j.phaseStatuses[phaseId] === "PASSED") {
+        j.phaseStatuses[phaseId] = "FAILED";
+      }
+    });
+    return NextResponse.json({ journey });
+  }
+
+  if (action === "SET_CURRENT_PHASE") {
+    const phaseNumber = Math.max(1, Math.min(9, Number(body.phaseNumber) || 1));
+    const journey = await saveJourney((j) => {
+      j.currentPhase = phaseNumber;
+    });
+    return NextResponse.json({ journey });
+  }
+
+  if (action === "MARK_PHASE_PASSED") {
+    const phaseId = String(body.phaseId || "");
+    const phaseDef = TESTING_PHASES.find((p) => p.id === phaseId);
+    if (!phaseDef) return NextResponse.json({ error: "Invalid phase." }, { status: 400 });
+
+    const existing = await prisma.tatvaTestProgress.findUnique({ where: { userId: user.id } });
+    const j = parseJourneyState(existing?.completedStepsJson);
+    const failedCount = (j.failedTasks[phaseId] || []).length;
+    if (failedCount > 0) {
+      return NextResponse.json(
+        { error: "Cannot mark a phase as passed while one or more checks are marked failed." },
+        { status: 400 }
+      );
     }
-    const statuses = await setModuleStatus(moduleId, targetStatus);
-    return NextResponse.json({ moduleStatuses: statuses });
+
+    const issues = await getJsonConfig<any[]>(ISSUES_CONFIG_KEY, []);
+    const hasCriticalOpen = issues.some(
+      (i) =>
+        i.phaseId === phaseId &&
+        i.committeeCode === committeeCode &&
+        i.severity === "CRITICAL" &&
+        !["VERIFIED", "CLOSED"].includes(i.status)
+    );
+    if (hasCriticalOpen) {
+      return NextResponse.json(
+        { error: "A phase with unresolved CRITICAL issues cannot be marked as passed." },
+        { status: 400 }
+      );
+    }
+
+    const advance = Boolean(body.advance);
+    const journey = await saveJourney((state) => {
+      state.phaseStatuses[phaseId] = "PASSED";
+      if (advance) {
+        state.currentPhase = Math.min(9, phaseDef.number + 1);
+      }
+    });
+
+    await prisma.tatvaTestAuditLog.create({
+      data: {
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        committeeCode,
+        action: "PHASE_PASSED",
+        details: `${phaseDef.code}: ${phaseDef.title}`
+      }
+    });
+
+    return NextResponse.json({ journey });
   }
 
   if (action === "CREATE_TEST_FLOOR") {
@@ -520,17 +605,6 @@ export async function POST(req: NextRequest) {
         createdByUserId: user.id
       }
     });
-    await prisma.tatvaTestAuditLog.create({
-      data: {
-        actorId: user.id,
-        actorName: user.fullName,
-        actorRole: user.role,
-        committeeCode,
-        action: "CREATE_TEST_FLOOR",
-        details: floor.name
-      }
-    });
-    await setModuleStatus("mod_03_floors", "IN_PROGRESS");
     return NextResponse.json({ floor }, { status: 201 });
   }
 
@@ -565,17 +639,6 @@ export async function POST(req: NextRequest) {
         status: "SUBMITTED"
       }
     });
-    await prisma.tatvaTestAuditLog.create({
-      data: {
-        actorId: user.id,
-        actorName: user.fullName,
-        actorRole: user.role,
-        committeeCode,
-        action: "SIMULATE_TEST_CHIT",
-        details: `${chit.chitCode}: ${subject}`
-      }
-    });
-    await setModuleStatus("mod_04_submission", "IN_PROGRESS");
     return NextResponse.json({ chit }, { status: 201 });
   }
 
@@ -592,16 +655,13 @@ export async function POST(req: NextRequest) {
     if (subAction === "REPLY") {
       updateData.replyMessage = String(body.replyMessage || "Simulated EB/SEC reply");
       updateData.status = "REPLIED";
-      await setModuleStatus("mod_08_replies_forwarding", "IN_PROGRESS");
     } else if (subAction === "FORWARD_TO_SEC") {
       updateData.forwardedToSec = true;
       updateData.status = "FORWARDED_TO_SEC";
-      await setModuleStatus("mod_08_replies_forwarding", "IN_PROGRESS");
     } else if (subAction === "RESOLVE") {
       updateData.status = "RESOLVED";
     } else if (subAction === "ADD_NOTE") {
       updateData.internalNote = String(body.internalNote || "Simulated private EB internal note");
-      await setModuleStatus("mod_06_internal_notes", "IN_PROGRESS");
     }
 
     const updated = await prisma.tatvaTestChit.update({ where: { id: chitId }, data: updateData });
@@ -628,14 +688,13 @@ export async function POST(req: NextRequest) {
         message
       }
     });
-    await setModuleStatus("mod_05_direct_chits", "IN_PROGRESS");
     return NextResponse.json({ directChit: dc }, { status: 201 });
   }
 
   if (action === "REPORT_TEST_ISSUE") {
     const title = String(body.title || "").trim();
     const description = String(body.description || "").trim();
-    const moduleId = String(body.moduleId || "mod_01_login").trim();
+    const phaseId = String(body.phaseId || "phase_01").trim();
     const severity = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].includes(body.severity)
       ? body.severity
       : "MEDIUM";
@@ -647,7 +706,7 @@ export async function POST(req: NextRequest) {
       id: `TEST-ISS-${String(issues.length + 1).padStart(4, "0")}`,
       title,
       committeeCode,
-      moduleId,
+      phaseId,
       description,
       stepsToReproduce: String(body.stepsToReproduce || "").trim(),
       expectedResult: String(body.expectedResult || "").trim(),
@@ -659,7 +718,13 @@ export async function POST(req: NextRequest) {
     };
     issues.unshift(newIssue);
     await setJsonConfig(ISSUES_CONFIG_KEY, issues);
-    await setModuleStatus(moduleId, "ISSUE_REPORTED");
+
+    await saveJourney((j) => {
+      if (severity === "CRITICAL" || j.phaseStatuses[phaseId] === "PASSED") {
+        j.phaseStatuses[phaseId] = "FAILED";
+      }
+    });
+
     await prisma.tatvaTestAuditLog.create({
       data: {
         actorId: user.id,
@@ -676,7 +741,7 @@ export async function POST(req: NextRequest) {
   if (action === "SUBMIT_FINAL_TEST_REPORT") {
     const finalStatus = [
       "TESTING_COMPLETED",
-      "TESTING_COMPLETED_WITH_ISSUES",
+      "COMPLETED_WITH_ISSUES",
       "TESTING_INCOMPLETE"
     ].includes(body.finalStatus)
       ? body.finalStatus
@@ -693,52 +758,7 @@ export async function POST(req: NextRequest) {
     };
     reports.unshift(entry);
     await setJsonConfig(FINAL_REPORTS_CONFIG_KEY, reports);
-    await prisma.tatvaTestAuditLog.create({
-      data: {
-        actorId: user.id,
-        actorName: user.fullName,
-        actorRole: user.role,
-        committeeCode,
-        action: "SUBMIT_FINAL_TEST_REPORT",
-        details: `${finalStatus}: ${remarks || "No remarks"}`
-      }
-    });
     return NextResponse.json({ report: entry }, { status: 201 });
-  }
-
-  if (action === "SUBMIT_TEST_FEEDBACK") {
-    const category = String(body.category || "General").trim();
-    const rating = Math.max(1, Math.min(5, Number(body.rating) || 5));
-    const feedbackText = String(body.feedback || "").trim();
-    if (!feedbackText) {
-      return NextResponse.json({ error: "Feedback text is required." }, { status: 400 });
-    }
-    const fb = await prisma.tatvaTestFeedback.create({
-      data: {
-        userId: user.id,
-        userName: user.fullName,
-        userRole: user.role,
-        committeeCode,
-        category,
-        rating,
-        feedback: feedbackText
-      }
-    });
-    const secUsers = await prisma.tatvaUser.findMany({
-      where: { role: "SEC", status: "ACTIVE" },
-      select: { id: true }
-    });
-    if (secUsers.length > 0) {
-      await prisma.tatvaNotification.createMany({
-        data: secUsers.map((s) => ({
-          userId: s.id,
-          title: `Portal Test Feedback (${user.role} · ${committeeCode})`,
-          message: `${user.fullName} submitted ${rating}/5 feedback on ${category}.`,
-          type: "TEST_FEEDBACK"
-        }))
-      });
-    }
-    return NextResponse.json({ feedback: fb }, { status: 201 });
   }
 
   return NextResponse.json({ error: "Unsupported test portal action." }, { status: 400 });
