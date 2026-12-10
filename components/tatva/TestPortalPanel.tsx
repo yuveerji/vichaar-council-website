@@ -24,10 +24,13 @@ interface TestPortalPanelProps {
 export default function TestPortalPanel({ role, committeeCode }: TestPortalPanelProps) {
   const [data, setData] = useState<any>(null);
   const [activeView, setActiveView] = useState<"journey" | "sec-oversight">("journey");
+  const [simulatedRole, setSimulatedRole] = useState<"DEL" | "EB" | "SEC">(role);
   const [selectedComm, setSelectedComm] = useState<string>(committeeCode || "UNCSW");
   const [countdownText, setCountdownText] = useState("");
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [showIssueModal, setShowIssueModal] = useState(false);
+
+  const effectiveRole: "DEL" | "EB" | "SEC" = role === "SEC" ? simulatedRole : role;
 
   // Simulator states
   const [floorName, setFloorName] = useState("");
@@ -244,7 +247,8 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
     testingStatus.isOpen && currentPhaseFailedCount === 0 && !currentPhaseCriticalOpen;
 
   const handleTaskTestRedirect = (phaseId: string, taskIdx: number) => {
-    const baseRolePath = role === "SEC" ? "/tatva/sec" : "/tatva/eb";
+    const baseRolePath =
+      effectiveRole === "SEC" ? "/tatva/sec" : effectiveRole === "EB" ? "/tatva/eb" : "/tatva/del";
     const scrollToSim = (simId: string) => {
       const el = document.getElementById(simId);
       if (el) {
@@ -339,7 +343,8 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
               TEST MODE — SIMULATED DATA ONLY
             </div>
             <div className="text-xs text-amber-100/80 mt-0.5">
-              Isolated pre-conference testing environment ({role} · {selectedComm}). Zero test data touches live conference records.
+              Isolated pre-conference testing environment ({effectiveRole} · {selectedComm}
+              {role === "SEC" && effectiveRole !== "SEC" ? " — Founder Role Preview" : ""}). Zero test data touches live conference records.
             </div>
           </div>
         </div>
@@ -365,19 +370,56 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
         </div>
       )}
 
-      {/* SEC Master Controls */}
+      {/* SEC / Founder Master Controls */}
       {role === "SEC" && (
-        <div className="p-4 rounded-2xl bg-[#0B1526] border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-mono uppercase text-slate-400">Simulate Committee:</span>
-            <select
-              value={selectedComm}
-              onChange={(e) => setSelectedComm(e.target.value)}
-              className="rounded-xl bg-[#070E1A] border border-slate-700 px-3 py-1.5 text-xs text-white"
-            >
-              <option value="UNCSW">UNCSW</option>
-              <option value="AIPPM">AIPPM</option>
-            </select>
+        <div className="p-4 rounded-2xl bg-[#0B1526] border border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-mono uppercase text-slate-400">Founder Role Switch (0 → Top End):</span>
+              <div className="inline-flex rounded-xl bg-[#070E1A] border border-slate-700 p-0.5">
+                {(["DEL", "EB", "SEC"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      setSimulatedRole(r);
+                      if (r !== "SEC" && activeView === "sec-oversight") {
+                        setActiveView("journey");
+                      }
+                      setStatusNote(
+                        `Switched Founder Test View to ${
+                          r === "DEL"
+                            ? "DEL (Delegate — Level 0)"
+                            : r === "EB"
+                            ? "EB (Executive Board)"
+                            : "SEC (Secretariat — Top End)"
+                        } in ${selectedComm}.`
+                      );
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-mono uppercase transition-colors ${
+                      effectiveRole === r
+                        ? r === "DEL"
+                          ? "bg-emerald-600 text-white"
+                          : r === "EB"
+                          ? "bg-blue-600 text-white"
+                          : "bg-purple-600 text-white"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs font-mono uppercase text-slate-400">Committee:</span>
+              <select
+                value={selectedComm}
+                onChange={(e) => setSelectedComm(e.target.value)}
+                className="rounded-xl bg-[#070E1A] border border-slate-700 px-3 py-1.5 text-xs text-white"
+              >
+                <option value="UNCSW">UNCSW</option>
+                <option value="AIPPM">AIPPM</option>
+              </select>
+            </div>
             <div className="flex gap-1.5">
               <button
                 type="button"
@@ -403,7 +445,18 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
               </button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+            <div className="text-[11px] font-mono text-slate-400">
+              Active Perspective:{" "}
+              <strong className="text-white">
+                {effectiveRole === "DEL"
+                  ? `Delegate (${selectedComm}) — Floor submissions & private Direct Chits`
+                  : effectiveRole === "EB"
+                  ? `Executive Board (${selectedComm}) — Floor control & committee Chits (Direct Chits hidden)`
+                  : "Secretariat (UNCSW & AIPPM) — Full governance, Direct Chit oversight & readiness"}
+              </strong>
+            </div>
+            <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() =>
@@ -436,6 +489,7 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
             >
               <RotateCcw className="w-3.5 h-3.5" /> Reset Test Data
             </button>
+          </div>
           </div>
         </div>
       )}
