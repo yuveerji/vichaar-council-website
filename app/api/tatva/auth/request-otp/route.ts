@@ -9,6 +9,7 @@ import {
   OTP_VALIDITY_MINUTES
 } from "@/lib/tatva-auth";
 import { ensureTatvaSeeded } from "@/lib/tatva-seed";
+import { syncTatvaSpreadsheetLive } from "@/lib/tatva-sheets-sync";
 import { sendTatvaOtpEmail } from "@/lib/sendEmail";
 
 function maskEmail(email: string): string {
@@ -21,6 +22,7 @@ function maskEmail(email: string): string {
 export async function POST(req: NextRequest) {
   try {
     await ensureTatvaSeeded();
+    await syncTatvaSpreadsheetLive(1000);
     const body = await req.json().catch(() => ({}));
     const identifier = String(body.identifier || "").trim();
 

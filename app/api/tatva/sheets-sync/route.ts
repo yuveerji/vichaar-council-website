@@ -7,7 +7,8 @@ import {
   pullFromTatvaSpreadsheet,
   pushPortalDelegatesToTatvaSheet,
   SheetDelegateInput,
-  syncDelegatesFromSheetPayload
+  syncDelegatesFromSheetPayload,
+  syncTatvaSpreadsheetLive
 } from "@/lib/tatva-sheets-sync";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,8 @@ export async function GET() {
   if (!user || user.role !== "SEC") {
     return NextResponse.json({ error: "Forbidden: SEC clearance required." }, { status: 403 });
   }
+
+  await syncTatvaSpreadsheetLive(1000);
 
   const [lastSyncAtCfg, lastSummaryCfg, delegatesByComm] = await Promise.all([
     prisma.tatvaSystemConfig.findUnique({ where: { key: "TATVA_SHEET_LAST_SYNC_AT" } }),

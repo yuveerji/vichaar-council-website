@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { logTatvaAudit, requireTatvaUser } from "@/lib/tatva-auth";
+import { syncTatvaSpreadsheetLive } from "@/lib/tatva-sheets-sync";
 
 export async function GET(req: NextRequest) {
   const { user, error } = await requireTatvaUser(["SEC"]);
   if (error || !user) return error;
+
+  await syncTatvaSpreadsheetLive(1000);
 
   const { searchParams } = new URL(req.url);
   const role = searchParams.get("role");

@@ -185,11 +185,7 @@ async function main() {
     const baselineAccounts = [
       { userCode: "TAT-SEC-001", fullName: "Yuveer Chhatwani", email: "yuveerchhatwani18@gmail.com", mobile: "9116502522", role: "SEC", committeeId: null, portfolio: "Secretary-General", ebTier: "CHAIRPERSON" },
       { userCode: "TAT-SEC-002", fullName: "THE TATVĀ Secretariat", email: "thevichaarcouncil@gmail.com", mobile: "9000000001", role: "SEC", committeeId: null, portfolio: "Secretariat Command", ebTier: "CHAIRPERSON" },
-      { userCode: "TAT-SEC-003", fullName: "Yuveer Chhatwani (Founder)", email: "yuveerji@gmail.com", mobile: "9116956569", role: "SEC", committeeId: null, portfolio: "Founder · Secretariat", ebTier: "CHAIRPERSON" },
-      { userCode: "TAT-EB-UNCSW-01", fullName: "Ananya Sharma", email: "eb.uncsw@thevichaarcouncil.in", mobile: "9000000101", role: "EB", committeeId: commByCode.UNCSW.id, portfolio: "Executive Board · UNCSW", ebTitle: "Chairperson", ebTier: "CHAIRPERSON" },
-      { userCode: "TAT-EB-UNCSW-02", fullName: "Kabir Malhotra", email: "deputy.uncsw@thevichaarcouncil.in", mobile: "9000000103", role: "EB", committeeId: commByCode.UNCSW.id, portfolio: "Executive Board · UNCSW", ebTitle: "Deputy Chairperson", ebTier: "DEPUTY_CHAIRPERSON" },
-      { userCode: "TAT-EB-AIPPM-01", fullName: "Raghavendra Singh", email: "eb.aippm@thevichaarcouncil.in", mobile: "9000000102", role: "EB", committeeId: commByCode.AIPPM.id, portfolio: "Executive Board · AIPPM", ebTitle: "Chairperson", ebTier: "CHAIRPERSON" },
-      { userCode: "TAT-EB-AIPPM-02", fullName: "Nandini Joshi", email: "deputy.aippm@thevichaarcouncil.in", mobile: "9000000104", role: "EB", committeeId: commByCode.AIPPM.id, portfolio: "Executive Board · AIPPM", ebTitle: "Deputy Chairperson", ebTier: "DEPUTY_CHAIRPERSON" }
+      { userCode: "TAT-SEC-003", fullName: "Yuveer Chhatwani", email: "yuveerji@gmail.com", mobile: "9116956569", role: "SEC", committeeId: null, portfolio: "Founder · Secretariat", ebTier: "CHAIRPERSON" }
     ];
     for (const u of baselineAccounts) {
       const ex = await prisma.tatvaUser.findFirst({ where: { OR: [{ email: u.email }, { userCode: u.userCode }] } });

@@ -152,9 +152,10 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
 
   useEffect(() => {
     loadAll();
-    const interval = setInterval(loadAll, 8000);
+    const intervalMs = activeTab === "spreadsheet-sync" || activeTab === "users" ? 1000 : 8000;
+    const interval = setInterval(loadAll, intervalMs);
     return () => clearInterval(interval);
-  }, [loadAll]);
+  }, [loadAll, activeTab]);
 
   // Only audit-log Direct Chit oversight view when SEC explicitly opens the Direct Chit Oversight tab
   useEffect(() => {

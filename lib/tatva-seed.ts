@@ -49,8 +49,13 @@ const DEFAULT_FLOORS = [
   }
 ];
 
+/**
+ * Ensures only structural committees, default Chit Floors, system config,
+ * and authorized Secretariat (SEC) bootstrap accounts exist.
+ * NO dummy/demo delegates or EB accounts are ever seeded — all delegates
+ * come from live synchronization with THE TATVA core spreadsheet.
+ */
 export async function ensureTatvaSeeded() {
-  // 1. Ensure UNCSW and AIPPM Committees exist
   const uncsw = await prisma.tatvaCommittee.upsert({
     where: { code: "UNCSW" },
     update: {},
@@ -81,7 +86,6 @@ export async function ensureTatvaSeeded() {
     }
   });
 
-  // 2. Ensure 9 default Chit Floors exist for any committee without floors
   for (const committee of [uncsw, aippm]) {
     const floorCount = await prisma.tatvaChitFloor.count({ where: { committeeId: committee.id } });
     if (floorCount === 0) {
@@ -102,7 +106,6 @@ export async function ensureTatvaSeeded() {
     }
   }
 
-  // 3. Ensure System Configs exist
   for (const cfg of [
     { key: "EMERGENCY_LOCKDOWN", value: "false" },
     { key: "EMERGENCY_LOCKDOWN_REASON", value: "" },
@@ -116,120 +119,32 @@ export async function ensureTatvaSeeded() {
     });
   }
 
-  // 4. Ensure core SEC & EB accounts exist
-  const baselineUsers = [
-    {
-      userCode: "TAT-SEC-001",
-      fullName: "Yuveer Chhatwani",
-      email: "yuveerchhatwani18@gmail.com",
-      mobile: "9116502522",
-      role: "SEC",
-      committeeId: null,
-      portfolio: "Secretary-General",
-      ebTitle: null,
-      ebTier: "CHAIRPERSON"
-    },
-    {
-      userCode: "TAT-SEC-002",
-      fullName: "THE TATVĀ Secretariat",
-      email: "thevichaarcouncil@gmail.com",
-      mobile: "9000000001",
-      role: "SEC",
-      committeeId: null,
-      portfolio: "Secretariat Command",
-      ebTitle: null,
-      ebTier: "CHAIRPERSON"
-    },
-    {
-      userCode: "TAT-SEC-003",
-      fullName: "Yuveer Chhatwani (Founder)",
-      email: "yuveerji@gmail.com",
-      mobile: "9116956569",
-      role: "SEC",
-      committeeId: null,
-      portfolio: "Founder · Secretariat",
-      ebTitle: null,
-      ebTier: "CHAIRPERSON"
-    },
-    {
-      userCode: "TAT-EB-UNCSW-01",
-      fullName: "Ananya Sharma",
-      email: "eb.uncsw@thevichaarcouncil.in",
-      mobile: "9000000101",
-      role: "EB",
-      committeeId: uncsw.id,
-      portfolio: "Executive Board · UNCSW",
-      ebTitle: "Chairperson",
-      ebTier: "CHAIRPERSON"
-    },
-    {
-      userCode: "TAT-EB-UNCSW-02",
-      fullName: "Kabir Malhotra",
-      email: "deputy.uncsw@thevichaarcouncil.in",
-      mobile: "9000000103",
-      role: "EB",
-      committeeId: uncsw.id,
-      portfolio: "Executive Board · UNCSW",
-      ebTitle: "Deputy Chairperson",
-      ebTier: "DEPUTY_CHAIRPERSON"
-    },
-    {
-      userCode: "TAT-EB-AIPPM-01",
-      fullName: "Raghavendra Singh",
-      email: "eb.aippm@thevichaarcouncil.in",
-      mobile: "9000000102",
-      role: "EB",
-      committeeId: aippm.id,
-      portfolio: "Executive Board · AIPPM",
-      ebTitle: "Chairperson",
-      ebTier: "CHAIRPERSON"
-    },
-    {
-      userCode: "TAT-EB-AIPPM-02",
-      fullName: "Nandini Joshi",
-      email: "deputy.aippm@thevichaarcouncil.in",
-      mobile: "9000000104",
-      role: "EB",
-      committeeId: aippm.id,
-      portfolio: "Executive Board · AIPPM",
-      ebTitle: "Deputy Chairperson",
-      ebTier: "DEPUTY_CHAIRPERSON"
-    }
+  // Only bootstrap real Secretariat (SEC) accounts — never seed dummy EB or DEL data
+  const secEmails = [
+    { userCode: "TAT-SEC-001", fullName: "Yuveer Chhatwani", email: "yuveerchhatwani18@gmail.com" },
+    { userCode: "TAT-SEC-002", fullName: "THE TATVĀ Secretariat", email: "thevichaarcouncil@gmail.com" },
+    { userCode: "TAT-SEC-003", fullName: "Yuveer Chhatwani", email: "yuveerji@gmail.com" }
   ];
 
-  let secAuthor = await prisma.tatvaUser.findFirst({ where: { role: "SEC" } });
-
-  for (const u of baselineUsers) {
+  for (const s of secEmails) {
     const existing = await prisma.tatvaUser.findFirst({
-      where: { OR: [{ email: u.email }, { userCode: u.userCode }] }
+      where: { OR: [{ email: s.email }, { userCode: s.userCode }] }
     });
     if (!existing) {
-      const created = await prisma.tatvaUser.create({
+      await prisma.tatvaUser.create({
         data: {
-          ...u,
+          userCode: s.userCode,
+          fullName: s.fullName,
+          email: s.email,
+          role: "SEC",
+          committeeId: null,
+          portfolio: "Secretariat",
+          ebTier: "CHAIRPERSON",
           status: "ACTIVE",
           isVerified: true
         }
       });
-      if (!secAuthor && created.role === "SEC") secAuthor = created;
     }
-  }
-
-  // 5. Initial Conference-Wide Welcome Announcement
-  const annCount = await prisma.tatvaAnnouncement.count();
-  if (annCount === 0 && secAuthor) {
-    await prisma.tatvaAnnouncement.create({
-      data: {
-        title: "Welcome to THE TATVĀ CHIT SYSTEM (20 December 2026)",
-        message:
-          "Digital chit submission is now active for UNCSW and AIPPM. Delegates may submit committee chits through open Chit Floors or correspond directly with fellow committee delegates via Direct Chits.",
-        priority: "IMPORTANT",
-        scope: "CONFERENCE",
-        isPinned: true,
-        authorId: secAuthor.id,
-        authorName: secAuthor.fullName
-      }
-    });
   }
 }
 

@@ -404,3 +404,39 @@ export async function pushPortalDelegatesToTatvaSheet() {
     return { success: false, error: err?.message, delegatesCount: payloadDelegates.length };
   }
 }
+
+// ============================================================================
+// 1-SECOND LIVE SYNC ENGINE (coalesced across concurrent requests)
+// ============================================================================
+let lastLiveSyncAttemptMs = 0;
+let inFlightLiveSync: Promise<any> | null = null;
+
+export async function syncTatvaSpreadsheetLive(maxAgeMs: number = 1000) {
+  const now = Date.now();
+  if (inFlightLiveSync) {
+    return inFlightLiveSync;
+  }
+  if (now - lastLiveSyncAttemptMs < maxAgeMs) {
+    return { skippedRecent: true };
+  }
+
+  lastLiveSyncAttemptMs = now;
+  inFlightLiveSync = (async () => {
+    try {
+      const pull = await pullFromTatvaSpreadsheet();
+      if (pull.success && pull.records.length > 0) {
+        return await syncDelegatesFromSheetPayload(pull.records, {
+          name: "LIVE_SHEET_SYNC_1S",
+          role: "SYSTEM"
+        });
+      }
+      return { success: false, error: pull.error };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Live sync failed" };
+    } finally {
+      inFlightLiveSync = null;
+    }
+  })();
+
+  return inFlightLiveSync;
+}

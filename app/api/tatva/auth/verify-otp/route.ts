@@ -89,7 +89,8 @@ export async function POST(req: NextRequest) {
 
     const ip = req.headers.get("x-forwarded-for") || null;
     const ua = req.headers.get("user-agent") || null;
-    await createTatvaSession(user.id, ip, ua);
+    const isTestLogin = Boolean(body.isTestLogin);
+    await createTatvaSession(user.id, ip, ua, isTestLogin);
 
     await logTatvaAudit({
       actorId: user.id,

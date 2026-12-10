@@ -4,6 +4,7 @@ import crypto from "crypto";
 import prisma from "@/lib/db";
 
 export const TATVA_SESSION_COOKIE = "tvc_tatva_session";
+export const TATVA_TEST_SESSION_COOKIE = "tvc_tatva_test_session";
 const AUTH_SECRET = process.env.AUTH_SECRET || "tatva-chit-system-secret-2026-zenvitra";
 
 export const OTP_VALIDITY_MINUTES = 5;
@@ -67,7 +68,8 @@ function signSessionToken(sessionId: string, userId: string, expiresAtMs: number
 export async function createTatvaSession(
   userId: string,
   ipAddress?: string | null,
-  userAgent?: string | null
+  userAgent?: string | null,
+  isTestLogin: boolean = false
 ): Promise<string> {
   const sessionId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + SESSION_EXPIRY_HOURS * 60 * 60 * 1000);
@@ -96,8 +98,20 @@ export async function createTatvaSession(
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    expires: expiresAt
+    // Session cookie (no expires) when isTestLogin so closing browser/tab clears it automatically
+    ...(isTestLogin ? {} : { expires: expiresAt })
   });
+
+  if (isTestLogin) {
+    cookieStore.set(TATVA_TEST_SESSION_COOKIE, "1", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/"
+    });
+  } else {
+    cookieStore.delete(TATVA_TEST_SESSION_COOKIE);
+  }
 
   return token;
 }
@@ -105,6 +119,7 @@ export async function createTatvaSession(
 export async function clearTatvaSessionCookie() {
   const cookieStore = await cookies();
   cookieStore.delete(TATVA_SESSION_COOKIE);
+  cookieStore.delete(TATVA_TEST_SESSION_COOKIE);
 }
 
 export async function revokeCurrentTatvaSession() {
@@ -118,6 +133,7 @@ export async function revokeCurrentTatvaSession() {
       });
     }
     cookieStore.delete(TATVA_SESSION_COOKIE);
+    cookieStore.delete(TATVA_TEST_SESSION_COOKIE);
   } catch (err) {
     console.error("[tatva-auth] Error revoking current session:", err);
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, FlaskConical } from "lucide-react";
@@ -20,8 +20,28 @@ interface TatvaTestStandaloneClientProps {
 export default function TatvaTestStandaloneClient({ user }: TatvaTestStandaloneClientProps) {
   const router = useRouter();
   const dashboardHref = user.role === "SEC" ? "/tatva/sec" : "/tatva/eb";
+  const skipUnloadLogoutRef = useRef(false);
+
+  // Automatically log out test login when the tab is closed
+  useEffect(() => {
+    const handleTabClose = () => {
+      if (skipUnloadLogoutRef.current) return;
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        navigator.sendBeacon("/api/tatva/auth/logout");
+      } else {
+        fetch("/api/tatva/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
+      }
+    };
+    window.addEventListener("pagehide", handleTabClose);
+    window.addEventListener("beforeunload", handleTabClose);
+    return () => {
+      window.removeEventListener("pagehide", handleTabClose);
+      window.removeEventListener("beforeunload", handleTabClose);
+    };
+  }, []);
 
   const handleLogout = async () => {
+    skipUnloadLogoutRef.current = true;
     await fetch("/api/tatva/auth/logout", { method: "POST" });
     router.push("/tatva/login");
   };
@@ -50,6 +70,9 @@ export default function TatvaTestStandaloneClient({ user }: TatvaTestStandaloneC
           <div className="flex items-center gap-2.5">
             <Link
               href={dashboardHref}
+              onClick={() => {
+                skipUnloadLogoutRef.current = true;
+              }}
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono uppercase flex items-center gap-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />

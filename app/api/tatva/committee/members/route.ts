@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { requireTatvaUser } from "@/lib/tatva-auth";
+import { syncTatvaSpreadsheetLive } from "@/lib/tatva-sheets-sync";
 
 export async function GET() {
   const { user, error } = await requireTatvaUser(["EB", "SEC", "DEL"]);
   if (error || !user) return error;
+  await syncTatvaSpreadsheetLive(1000);
 
   if (!user.committeeId && user.role !== "SEC") {
     return NextResponse.json({ error: "No committee assigned." }, { status: 403 });

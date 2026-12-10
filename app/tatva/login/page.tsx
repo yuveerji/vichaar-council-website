@@ -92,10 +92,16 @@ export default function TatvaLoginPage() {
     setError("");
     setLoading(true);
     try {
+      const nextParam =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
       const res = await fetch("/api/tatva/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier: email.trim(), otp })
+        body: JSON.stringify({
+          identifier: email.trim(),
+          otp,
+          isTestLogin: nextParam === "/tatva/test"
+        })
       });
       const data = await res.json();
       if (!res.ok) {
