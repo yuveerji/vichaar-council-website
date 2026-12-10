@@ -12,7 +12,8 @@ import {
   RotateCcw,
   ShieldAlert,
   Send,
-  Layers
+  Layers,
+  Play
 } from "lucide-react";
 
 interface TestPortalPanelProps {
@@ -143,6 +144,91 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
     : false;
   const canPassCurrentPhase =
     testingStatus.isOpen && currentPhaseFailedCount === 0 && !currentPhaseCriticalOpen;
+
+  const handleTaskTestRedirect = (phaseId: string, taskIdx: number) => {
+    const baseRolePath = role === "SEC" ? "/tatva/sec" : "/tatva/eb";
+    const scrollToSim = (simId: string) => {
+      const el = document.getElementById(simId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        const input = el.querySelector("input, button") as HTMLElement | null;
+        if (input) setTimeout(() => input.focus(), 250);
+      }
+    };
+
+    if (phaseId === "phase_01") {
+      window.location.assign("/tatva/login");
+      return;
+    }
+    if (phaseId === "phase_02") {
+      const targets = [
+        `${baseRolePath}?tab=overview`,
+        `${baseRolePath}?tab=settings`,
+        `${baseRolePath}?tab=permissions`,
+        `${baseRolePath}?tab=${role === "SEC" ? "committees" : "delegates"}`,
+        "/tatva/login"
+      ];
+      window.location.assign(targets[taskIdx] || baseRolePath);
+      return;
+    }
+    if (phaseId === "phase_03") {
+      if (taskIdx === 5) {
+        window.location.assign("/tatva/floors");
+      } else {
+        scrollToSim("sim-floors");
+      }
+      return;
+    }
+    if (phaseId === "phase_04") {
+      if (taskIdx === 5) {
+        window.location.assign(`${baseRolePath}?tab=inbox`);
+      } else {
+        scrollToSim("sim-chits");
+      }
+      return;
+    }
+    if (phaseId === "phase_05") {
+      if (taskIdx >= 3 && role === "SEC") {
+        window.location.assign("/tatva/sec?tab=direct-oversight");
+      } else {
+        scrollToSim("sim-direct");
+      }
+      return;
+    }
+    if (phaseId === "phase_06") {
+      if (taskIdx >= 4) {
+        window.location.assign(`${baseRolePath}?tab=permissions`);
+      } else {
+        scrollToSim("sim-eb-ops");
+      }
+      return;
+    }
+    if (phaseId === "phase_07") {
+      if (taskIdx === 2) {
+        window.location.assign(`${baseRolePath}?tab=announcements`);
+      } else if (taskIdx === 5) {
+        window.location.assign(`${baseRolePath}?tab=inbox`);
+      } else {
+        window.location.assign(`${baseRolePath}?tab=overview`);
+      }
+      return;
+    }
+    if (phaseId === "phase_08") {
+      if (taskIdx === 6) {
+        postTestAction({ action: "SET_CURRENT_PHASE", phaseNumber: 9 });
+        return;
+      }
+      const targets = [
+        `${baseRolePath}?tab=${role === "SEC" ? "committees" : "delegates"}`,
+        role === "SEC" ? "/tatva/sec?tab=users" : "/tatva/login",
+        role === "SEC" ? "/tatva/sec?tab=users" : "/tatva/login",
+        "/tatva/test",
+        role === "SEC" ? "/tatva/sec?tab=audit" : "/tatva/eb?tab=analytics",
+        `${baseRolePath}?tab=inbox`
+      ];
+      window.location.assign(targets[taskIdx] || baseRolePath);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -391,6 +477,13 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => handleTaskTestRedirect(currentPhase.id, idx)}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-mono flex items-center gap-1 border bg-blue-950/70 border-blue-500/40 text-blue-200 hover:bg-blue-900/70"
+                          >
+                            <Play className="w-3 h-3" /> Test
+                          </button>
+                          <button
+                            type="button"
                             disabled={!testingStatus.isOpen}
                             onClick={() =>
                               postTestAction({
@@ -444,7 +537,7 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
 
               {/* Inline Interactive Simulators for Phases 03 - 06 */}
               {currentPhase.simulator === "floors" && (
-                <div className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-3">
+                <div id="sim-floors" className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-3">
                   <div className="text-xs font-mono uppercase text-amber-300 font-bold flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5" /> Simulated Chit Floor Sandbox
                   </div>
@@ -508,7 +601,7 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
               )}
 
               {currentPhase.simulator === "chits" && (
-                <div className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-3">
+                <div id="sim-chits" className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-3">
                   <div className="text-xs font-mono uppercase text-amber-300 font-bold flex items-center gap-1.5">
                     <Send className="w-3.5 h-3.5" /> Simulated Test Chit Submission
                   </div>
@@ -548,7 +641,7 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
               )}
 
               {currentPhase.simulator === "direct" && (
-                <div className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-3">
+                <div id="sim-direct" className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-3">
                   <div className="text-xs font-mono uppercase text-amber-300 font-bold">
                     Simulated Delegate-to-Delegate Direct Chit
                   </div>
@@ -599,7 +692,7 @@ export default function TestPortalPanel({ role, committeeCode }: TestPortalPanel
               )}
 
               {currentPhase.simulator === "eb-ops" && (
-                <div className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-2">
+                <div id="sim-eb-ops" className="p-4 rounded-xl bg-[#070E1A] border border-slate-800 space-y-2">
                   <div className="text-xs font-mono uppercase text-amber-300 font-bold">
                     Simulated EB Chit Operations
                   </div>
