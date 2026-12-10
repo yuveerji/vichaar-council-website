@@ -3,12 +3,11 @@ import prisma from "@/lib/db";
 import { getCurrentTatvaUser } from "@/lib/tatva-auth";
 import { ensureTatvaSeeded } from "@/lib/tatva-seed";
 import {
+  getTatvaSpreadsheetId,
   pullFromTatvaSpreadsheet,
   pushPortalDelegatesToTatvaSheet,
   SheetDelegateInput,
-  syncDelegatesFromSheetPayload,
-  TATVA_SPREADSHEET_ID,
-  TATVA_SPREADSHEET_URL
+  syncDelegatesFromSheetPayload
 } from "@/lib/tatva-sheets-sync";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +19,7 @@ function isAuthorizedWebhook(req: NextRequest, body: any): boolean {
   const configured =
     process.env.TATVA_SHEETS_API_KEY ||
     process.env.GOOGLE_SHEETS_API_KEY ||
-    process.env.TVC_API_SECRET_KEY ||
-    "tvc_secret_prod_vichaar_council_db_2026_x89a";
+    process.env.TVC_API_SECRET_KEY;
   return Boolean(apiKey && configured && apiKey === configured);
 }
 
@@ -44,15 +42,18 @@ export async function GET() {
 
   let lastSummary: any = null;
   try {
-    if (lastSummaryCfg?.value) lastSummary = JSON.parse(lastSummaryCfg.value);
+    if (lastSummaryCfg?.value) {
+      const parsed = JSON.parse(lastSummaryCfg.value);
+      const { spreadsheetId: _id, spreadsheetUrl: _url, ...safeSummary } = parsed || {};
+      lastSummary = safeSummary;
+    }
   } catch {}
 
   const uncswCount = delegatesByComm.filter((d) => d.committee?.code === "UNCSW").length;
   const aippmCount = delegatesByComm.filter((d) => d.committee?.code === "AIPPM").length;
 
   return NextResponse.json({
-    spreadsheetId: TATVA_SPREADSHEET_ID,
-    spreadsheetUrl: TATVA_SPREADSHEET_URL,
+    envConfigured: Boolean(getTatvaSpreadsheetId()),
     webhookConfigured: Boolean(process.env.TATVA_SHEETS_WEBHOOK_URL || process.env.GOOGLE_SHEETS_WEBHOOK_URL),
     lastSyncAt: lastSyncAtCfg?.value || null,
     lastSummary,
@@ -84,15 +85,13 @@ export async function POST(req: NextRequest) {
 
   const action = String(body.action || "sync_tatva_delegates").toLowerCase();
 
-  // 1. Pull directly from Google Apps Script / Public CSV
   if (action === "pull_from_sheet") {
     const pull = await pullFromTatvaSpreadsheet();
     if (!pull.success) {
       return NextResponse.json(
         {
           success: false,
-          error: pull.error,
-          spreadsheetUrl: TATVA_SPREADSHEET_URL
+          error: pull.error
         },
         { status: 422 }
       );
@@ -101,13 +100,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, source: pull.source, ...result });
   }
 
-  // 2. Push active portal delegate roster & chit counts to THE TATVA Sheet
   if (action === "push_to_sheet") {
     const pushRes = await pushPortalDelegatesToTatvaSheet();
     return NextResponse.json(pushRes, { status: pushRes.success ? 200 : 422 });
   }
 
-  // 3. Ingest delegates payload pushed by Apps Script or uploaded by SEC
   const records: SheetDelegateInput[] = [];
 
   if (Array.isArray(body.delegates)) {
@@ -126,7 +123,6 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Also accept raw sheet tabs arrays (uncsw / aippm)
   for (const [tabKey, commCode] of [
     ["uncsw", "UNCSW"],
     ["aippm", "AIPPM"]

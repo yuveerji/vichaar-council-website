@@ -1,6 +1,5 @@
 /**
  * THE TATVĀ — Core Spreadsheet <-> Portal Live Sync (Google Apps Script)
- * Target Spreadsheet ID: 1ydFFr7POHiqPOBCq6U8Q2po6I1QMeWpXFnL-BBf08O4
  * Portal Webhook: https://the-vichaar-council.vercel.app/api/tatva/sheets-sync
  *
  * Installation inside THE TATVA Google Sheet:

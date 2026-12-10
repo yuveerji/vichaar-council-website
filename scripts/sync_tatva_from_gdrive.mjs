@@ -3,7 +3,20 @@ import fs from "fs";
 import path from "path";
 import { PrismaClient } from "@prisma/client";
 
-const SPREADSHEET_ID = "1ydFFr7POHiqPOBCq6U8Q2po6I1QMeWpXFnL-BBf08O4";
+function loadSpreadsheetIdFromEnv() {
+  if (process.env.TATVA_SPREADSHEET_ID) return process.env.TATVA_SPREADSHEET_ID.trim();
+  for (const fn of [".env.local", ".env"]) {
+    const p = path.join(process.cwd(), fn);
+    if (!fs.existsSync(p)) continue;
+    for (const line of fs.readFileSync(p, "utf-8").split(/\r?\n/)) {
+      const m = line.match(/^\s*TATVA_SPREADSHEET_ID\s*=\s*"?([^"\r\n]+)"?\s*$/);
+      if (m) return m[1].trim();
+    }
+  }
+  return "";
+}
+
+const SPREADSHEET_ID = loadSpreadsheetIdFromEnv();
 const TMP_XLSX = path.join(process.cwd(), "tmp_the_tatva_sync.xlsx");
 
 function cleanPhone(raw) {
@@ -103,6 +116,9 @@ async function main() {
   let shouldCleanup = false;
 
   if (!xlsxPath) {
+    if (!SPREADSHEET_ID) {
+      throw new Error("TATVA_SPREADSHEET_ID is not set in .env / .env.local or pass --file <path>.");
+    }
     xlsxPath = TMP_XLSX;
     shouldCleanup = true;
     console.log("Exporting latest THE TATVA spreadsheet via gdrive...");
@@ -253,7 +269,6 @@ async function main() {
       where: { key: "TATVA_SHEET_LAST_SYNC_SUMMARY" },
       update: {
         value: JSON.stringify({
-          spreadsheetId: SPREADSHEET_ID,
           lastSyncAt: nowIso,
           created,
           updated,
@@ -265,7 +280,6 @@ async function main() {
       create: {
         key: "TATVA_SHEET_LAST_SYNC_SUMMARY",
         value: JSON.stringify({
-          spreadsheetId: SPREADSHEET_ID,
           lastSyncAt: nowIso,
           created,
           updated,
@@ -276,6 +290,10 @@ async function main() {
       }
     });
 
+    await prisma.tatvaAuditLog.deleteMany({
+      where: { action: "SYNC_TATVA_SPREADSHEET" }
+    });
+
     await prisma.tatvaAuditLog.create({
       data: {
         actorName: "GDRIVE_TATVA_SYNC",
@@ -283,7 +301,7 @@ async function main() {
         committeeCode: "ALL",
         action: "SYNC_TATVA_SPREADSHEET",
         targetType: "GoogleSheet",
-        targetId: SPREADSHEET_ID,
+        targetId: "TATVA_CORE_ENV",
         newValue: `created=${created}, updated=${updated}, total=${delegates.length}`
       }
     });

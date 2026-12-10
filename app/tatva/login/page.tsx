@@ -19,11 +19,17 @@ export default function TatvaLoginPage() {
   const [showSecretariatHelp, setShowSecretariatHelp] = useState(false);
 
   useEffect(() => {
+    const nextParam =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
     fetch("/api/tatva/auth/me")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.authenticated && data?.user?.role) {
           const role = data.user.role;
+          if (nextParam && nextParam.startsWith("/tatva/") && !(nextParam === "/tatva/test" && role === "DEL")) {
+            router.replace(nextParam);
+            return;
+          }
           router.replace(role === "SEC" ? "/tatva/sec" : role === "EB" ? "/tatva/eb" : "/tatva/del");
         }
       })
@@ -95,7 +101,14 @@ export default function TatvaLoginPage() {
       if (!res.ok) {
         setError(data.error || "Incorrect or expired verification code.");
       } else {
-        router.push(data.redirectTo || "/tatva/del");
+        const nextParam =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
+        const role = data.user?.role;
+        if (nextParam && nextParam.startsWith("/tatva/") && !(nextParam === "/tatva/test" && role === "DEL")) {
+          router.push(nextParam);
+        } else {
+          router.push(data.redirectTo || "/tatva/del");
+        }
       }
     } catch {
       setError("Network error during verification.");

@@ -1,9 +1,9 @@
 import prisma from "@/lib/db";
 import { logTatvaAudit } from "@/lib/tatva-auth";
 
-export const TATVA_SPREADSHEET_ID = "1ydFFr7POHiqPOBCq6U8Q2po6I1QMeWpXFnL-BBf08O4";
-export const TATVA_SPREADSHEET_URL =
-  "https://docs.google.com/spreadsheets/d/1ydFFr7POHiqPOBCq6U8Q2po6I1QMeWpXFnL-BBf08O4/edit";
+export function getTatvaSpreadsheetId(): string {
+  return (process.env.TATVA_SPREADSHEET_ID || "").trim();
+}
 
 export interface SheetDelegateInput {
   delegateId: string;
@@ -22,7 +22,6 @@ export function cleanSheetPhone(raw: unknown): string | null {
   let str = String(raw).trim();
   if (!str || str === "#ERROR!" || str === "#N/A" || str === "#REF!") return null;
 
-  // Handle Google Sheets scientific notation export like "6.264110431E9"
   if (/^\d+(\.\d+)?[eE]\+?\d+$/.test(str)) {
     const num = Number(str);
     if (!isNaN(num) && isFinite(num)) {
@@ -90,7 +89,7 @@ export function parseCsvRows(csvText: string): string[][] {
 
 /**
  * Reconciles normalized delegate rows from THE TATVA Google Spreadsheet
- * (tabs: UNCSW, AIPPM, ALLOTMENTS, DELEGATE_MASTER) into TatvaUser.
+ * (env-configured private source) into TatvaUser.
  */
 export async function syncDelegatesFromSheetPayload(
   records: SheetDelegateInput[],
@@ -125,12 +124,11 @@ export async function syncDelegatesFromSheetPayload(
 
     const committee = commByCode[committeeCode];
     if (!committee) {
-      errors.push(`Skipped ${userCode} (${email}): unknown committee "${committeeCode}"`);
+      errors.push(`Skipped ${userCode}: unknown committee "${committeeCode}"`);
       skipped++;
       continue;
     }
 
-    // Only ALLOTTED delegates (or explicitly ACTIVE non-pending) are synced into DEL access
     if (allotmentStatus === "PENDING" || allotmentStatus === "WAITLISTED") {
       skipped++;
       continue;
@@ -143,19 +141,16 @@ export async function syncDelegatesFromSheetPayload(
         ? "SUSPENDED"
         : "ACTIVE";
 
-    // Look up existing by userCode OR email (do NOT overwrite SEC or EB roles!)
     const existing = await prisma.tatvaUser.findFirst({
       where: { OR: [{ userCode }, { email }] }
     });
 
     if (existing) {
       if (existing.role === "SEC" || existing.role === "EB") {
-        // Protect SEC/EB clearance from being downgraded by a delegate sheet row
         skipped++;
         continue;
       }
 
-      // Check if mobile conflicts with another user before assigning
       let safeMobile = existing.mobile;
       if (mobile) {
         const mobileConflict = await prisma.tatvaUser.findFirst({
@@ -186,7 +181,7 @@ export async function syncDelegatesFromSheetPayload(
       }
 
       updated++;
-      details.push(`UPDATED ${userCode}: ${fullName} (${committeeCode} · ${portfolio || "-"})`);
+      details.push(`UPDATED ${userCode}: ${fullName} (${committeeCode})`);
     } else {
       let safeMobile = mobile;
       if (mobile) {
@@ -209,13 +204,12 @@ export async function syncDelegatesFromSheetPayload(
       });
 
       created++;
-      details.push(`CREATED ${userCode}: ${fullName} (${committeeCode} · ${portfolio || "-"})`);
+      details.push(`CREATED ${userCode}: ${fullName} (${committeeCode})`);
     }
   }
 
   const nowIso = new Date().toISOString();
   const summary = {
-    spreadsheetId: TATVA_SPREADSHEET_ID,
     lastSyncAt: nowIso,
     created,
     updated,
@@ -242,7 +236,7 @@ export async function syncDelegatesFromSheetPayload(
     committeeCode: "ALL",
     action: "SYNC_TATVA_SPREADSHEET",
     targetType: "GoogleSheet",
-    targetId: TATVA_SPREADSHEET_ID,
+    targetId: "TATVA_CORE_ENV",
     newValue: `created=${created}, updated=${updated}, skipped=${skipped}`
   });
 
@@ -250,8 +244,8 @@ export async function syncDelegatesFromSheetPayload(
 }
 
 /**
- * Fetches delegate data from a Google Apps Script webhook deployed on THE TATVA sheet,
- * or falls back to Google Sheets public CSV export if the sheet is shared publicly.
+ * Fetches delegate data via server-side Apps Script webhook or env-configured Sheet ID.
+ * Never exposes sheet ID or URL to client callers.
  */
 export async function pullFromTatvaSpreadsheet(): Promise<{
   success: boolean;
@@ -259,22 +253,21 @@ export async function pullFromTatvaSpreadsheet(): Promise<{
   source: string;
   error?: string;
 }> {
+  const spreadsheetId = getTatvaSpreadsheetId();
   const webhookUrl = process.env.TATVA_SHEETS_WEBHOOK_URL || process.env.GOOGLE_SHEETS_WEBHOOK_URL;
   const apiKey =
     process.env.TATVA_SHEETS_API_KEY ||
     process.env.GOOGLE_SHEETS_API_KEY ||
-    process.env.TVC_API_SECRET_KEY ||
-    "tvc_secret_prod_vichaar_council_db_2026_x89a";
+    process.env.TVC_API_SECRET_KEY;
 
-  // 1. Try Apps Script webhook first (works even on private Spreadsheets!)
-  if (webhookUrl) {
+  if (webhookUrl && apiKey) {
     try {
       const res = await fetch(webhookUrl, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({
           action: "get_tatva_delegates",
-          spreadsheetId: TATVA_SPREADSHEET_ID,
+          ...(spreadsheetId ? { spreadsheetId } : {}),
           apiKey,
           api_secret: apiKey
         })
@@ -290,51 +283,52 @@ export async function pullFromTatvaSpreadsheet(): Promise<{
     }
   }
 
-  // 2. Fallback: Try Google Sheets gviz CSV endpoint (works if sheet is "Anyone with link can view")
-  try {
-    const records: SheetDelegateInput[] = [];
-    for (const committeeCode of ["UNCSW", "AIPPM"]) {
-      const csvUrl = `https://docs.google.com/spreadsheets/d/${TATVA_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(committeeCode)}`;
-      const res = await fetch(csvUrl);
-      if (res.ok) {
-        const text = await res.text();
-        if (text && !text.trim().startsWith("<!DOCTYPE") && !text.trim().startsWith("<html")) {
-          const rows = parseCsvRows(text);
-          if (rows.length > 1) {
-            const headers = rows[0].map((h) => h.trim().toLowerCase());
-            const idxId = headers.findIndex((h) => h.includes("delegate id"));
-            const idxPortfolio = headers.findIndex((h) => h.includes("portfolio"));
-            const idxName = headers.findIndex((h) => h.includes("delegate name") || h.includes("full name"));
-            const idxPhone = headers.findIndex((h) => h.includes("contact") || h.includes("phone"));
-            const idxEmail = headers.findIndex((h) => h.includes("email"));
-            const idxStatus = headers.findIndex((h) => h.includes("allotment status") || h.includes("status"));
+  if (spreadsheetId) {
+    try {
+      const records: SheetDelegateInput[] = [];
+      for (const committeeCode of ["UNCSW", "AIPPM"]) {
+        const csvUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(committeeCode)}`;
+        const res = await fetch(csvUrl);
+        if (res.ok) {
+          const text = await res.text();
+          if (text && !text.trim().startsWith("<!DOCTYPE") && !text.trim().startsWith("<html")) {
+            const rows = parseCsvRows(text);
+            if (rows.length > 1) {
+              const headers = rows[0].map((h) => h.trim().toLowerCase());
+              const idxId = headers.findIndex((h) => h.includes("delegate id"));
+              const idxPortfolio = headers.findIndex((h) => h.includes("portfolio"));
+              const idxName = headers.findIndex((h) => h.includes("delegate name") || h.includes("full name"));
+              const idxPhone = headers.findIndex((h) => h.includes("contact") || h.includes("phone"));
+              const idxEmail = headers.findIndex((h) => h.includes("email"));
+              const idxStatus = headers.findIndex((h) => h.includes("allotment status") || h.includes("status"));
 
-            for (let r = 1; r < rows.length; r++) {
-              const row = rows[r];
-              const delegateId = idxId >= 0 ? row[idxId] : "";
-              const email = idxEmail >= 0 ? row[idxEmail] : "";
-              const fullName = idxName >= 0 ? row[idxName] : "";
-              if (!delegateId || !email || !fullName) continue;
-              records.push({
-                delegateId,
-                fullName,
-                email,
-                mobile: idxPhone >= 0 ? row[idxPhone] : null,
-                committeeCode,
-                portfolio: idxPortfolio >= 0 ? row[idxPortfolio] : null,
-                allotmentStatus: idxStatus >= 0 ? row[idxStatus] : "ALLOTTED"
-              });
+              for (let r = 1; r < rows.length; r++) {
+                const row = rows[r];
+                const delegateId = idxId >= 0 ? row[idxId] : "";
+                const email = idxEmail >= 0 ? row[idxEmail] : "";
+                const fullName = idxName >= 0 ? row[idxName] : "";
+                if (!delegateId || !email || !fullName) continue;
+                records.push({
+                  delegateId,
+                  fullName,
+                  email,
+                  mobile: idxPhone >= 0 ? row[idxPhone] : null,
+                  committeeCode,
+                  portfolio: idxPortfolio >= 0 ? row[idxPortfolio] : null,
+                  allotmentStatus: idxStatus >= 0 ? row[idxStatus] : "ALLOTTED"
+                });
+              }
             }
           }
         }
       }
-    }
 
-    if (records.length > 0) {
-      return { success: true, records, source: "PUBLIC_GVIZ_CSV" };
+      if (records.length > 0) {
+        return { success: true, records, source: "GVIZ_CSV" };
+      }
+    } catch (err: any) {
+      console.warn("[tatva-sheets-sync] gviz CSV pull error:", err?.message);
     }
-  } catch (err: any) {
-    console.warn("[tatva-sheets-sync] gviz CSV pull error:", err?.message);
   }
 
   return {
@@ -342,20 +336,20 @@ export async function pullFromTatvaSpreadsheet(): Promise<{
     records: [],
     source: "NONE",
     error:
-      "THE TATVA spreadsheet is private (Shared: false) and the Apps Script endpoint did not return `delegates`. Install the Tatva Apps Script trigger inside THE TATVA Google Sheet or use Push/Upload Sync."
+      "Private spreadsheet sync requires the Apps Script trigger or TATVA_SHEETS_WEBHOOK_URL configured on the server."
   };
 }
 
 /**
- * Pushes active portal delegates, statuses, and chit stats back to THE TATVA Google Sheet webhook.
+ * Pushes active portal delegates, statuses, and chit stats back to the private webhook.
  */
 export async function pushPortalDelegatesToTatvaSheet() {
+  const spreadsheetId = getTatvaSpreadsheetId();
   const webhookUrl = process.env.TATVA_SHEETS_WEBHOOK_URL || process.env.GOOGLE_SHEETS_WEBHOOK_URL;
   const apiKey =
     process.env.TATVA_SHEETS_API_KEY ||
     process.env.GOOGLE_SHEETS_API_KEY ||
-    process.env.TVC_API_SECRET_KEY ||
-    "tvc_secret_prod_vichaar_council_db_2026_x89a";
+    process.env.TVC_API_SECRET_KEY;
 
   const [delegates, chitsCountByDelegate] = await Promise.all([
     prisma.tatvaUser.findMany({
@@ -383,10 +377,10 @@ export async function pushPortalDelegatesToTatvaSheet() {
     submittedChits: chitCountMap[d.id] || 0
   }));
 
-  if (!webhookUrl) {
+  if (!webhookUrl || !apiKey) {
     return {
       success: false,
-      error: "No webhook URL configured (TATVA_SHEETS_WEBHOOK_URL / GOOGLE_SHEETS_WEBHOOK_URL).",
+      error: "No webhook URL configured on server.",
       delegatesCount: payloadDelegates.length
     };
   }
@@ -397,7 +391,7 @@ export async function pushPortalDelegatesToTatvaSheet() {
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({
         action: "tatva_push_portal_delegates",
-        spreadsheetId: TATVA_SPREADSHEET_ID,
+        ...(spreadsheetId ? { spreadsheetId } : {}),
         apiKey,
         api_secret: apiKey,
         delegates: payloadDelegates,

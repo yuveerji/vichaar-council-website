@@ -23,7 +23,7 @@ import {
   LogOut,
   FileSpreadsheet,
   RefreshCw,
-  ExternalLink
+  ShieldCheck
 } from "lucide-react";
 import TatvaShell, { TatvaNavItem, TatvaNotificationItem } from "./TatvaShell";
 import { ChitStatusBadge, FloorStatusBadge, PriorityBadge } from "./TatvaStatusBadge";
@@ -1224,24 +1224,16 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
                   CORE DELEGATE DATABASE BRIDGE
                 </div>
                 <h2 className="text-2xl font-bold text-white mt-1">
-                  THE TATVA Google Spreadsheet Sync
+                  THE TATVĀ Core Spreadsheet Sync
                 </h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  Synchronizes UNCSW, AIPPM, ALLOTMENTS, and DELEGATE_MASTER from the official THE TATVA spreadsheet into the Chit Portal.
+                  Synchronizes UNCSW, AIPPM, ALLOTMENTS, and DELEGATE_MASTER from the server-protected spreadsheet configuration into the Chit Portal.
                 </p>
               </div>
-              <a
-                href={
-                  sheetSyncInfo?.spreadsheetUrl ||
-                  "https://docs.google.com/spreadsheets/d/1ydFFr7POHiqPOBCq6U8Q2po6I1QMeWpXFnL-BBf08O4/edit"
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 text-xs font-mono flex items-center gap-1.5"
-              >
-                <span>Open THE TATVA Sheet</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              <div className="px-3.5 py-2 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 text-xs font-mono flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{sheetSyncInfo?.envConfigured ? "ENV PROTECTED · PRIVATE" : "WEBHOOK MODE"}</span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
