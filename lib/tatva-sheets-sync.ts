@@ -423,8 +423,13 @@ export async function syncTatvaSpreadsheetLive(maxAgeMs: number = 1000) {
   lastLiveSyncAttemptMs = now;
   inFlightLiveSync = (async () => {
     try {
-      const pull = await pullFromTatvaSpreadsheet();
-      if (pull.success && pull.records.length > 0) {
+      const pull = await Promise.race([
+        pullFromTatvaSpreadsheet(),
+        new Promise<{ success: false; error: string }>((resolve) =>
+          setTimeout(() => resolve({ success: false, error: "Live sync timeout" }), 3500)
+        )
+      ]);
+      if (pull.success && "records" in pull && pull.records.length > 0) {
         return await syncDelegatesFromSheetPayload(pull.records, {
           name: "LIVE_SHEET_SYNC_1S",
           role: "SYSTEM"

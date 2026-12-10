@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -43,6 +43,11 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
   const [unreadCount, setUnreadCount] = useState(0);
   const [selectedChit, setSelectedChit] = useState<TatvaChitRecord | null>(null);
   const [selectedDc, setSelectedDc] = useState<any>(null);
+  const selectedChitRef = useRef<TatvaChitRecord | null>(null);
+  selectedChitRef.current = selectedChit;
+  const lockReasonInitializedRef = useRef(false);
+  const isLoadingAllRef = useRef(false);
+  const isSyncPollingRef = useRef(false);
 
   // Filters
   const [userSearch, setUserSearch] = useState("");
@@ -100,6 +105,8 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
   }, []);
 
   const loadAll = useCallback(async () => {
+    if (isLoadingAllRef.current) return;
+    isLoadingAllRef.current = true;
     try {
       const [govRes, usersRes, chitsRes, floorsRes, annRes, notifRes, syncRes] = await Promise.all([
         fetch("/api/tatva/sec/governance"),
@@ -114,15 +121,21 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
       if (govRes.ok) {
         const gData = await govRes.json();
         setGovernance(gData);
-        if (gData.lockdown?.reason && !lockReason) setLockReason(gData.lockdown.reason);
+        if (gData.lockdown?.reason && !lockReasonInitializedRef.current) {
+          lockReasonInitializedRef.current = true;
+          setLockReason(gData.lockdown.reason);
+        }
       }
       if (usersRes.ok) setUsers((await usersRes.json()).users || []);
       if (chitsRes.ok) {
         const cData = await chitsRes.json();
         setChits(cData.chits || []);
-        if (selectedChit) {
-          const updated = (cData.chits || []).find((c: TatvaChitRecord) => c.id === selectedChit.id);
-          if (updated) setSelectedChit(updated);
+        const currentSelected = selectedChitRef.current;
+        if (currentSelected) {
+          const updated = (cData.chits || []).find((c: TatvaChitRecord) => c.id === currentSelected.id);
+          if (updated && JSON.stringify(updated) !== JSON.stringify(currentSelected)) {
+            setSelectedChit(updated);
+          }
         }
       }
       if (floorsRes.ok) setFloors((await floorsRes.json()).floors || []);
@@ -137,8 +150,27 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
       }
     } catch {
       // silent retry
+    } finally {
+      isLoadingAllRef.current = false;
     }
-  }, [selectedChit, lockReason]);
+  }, []);
+
+  const pollUsersAndSheets = useCallback(async () => {
+    if (isSyncPollingRef.current) return;
+    isSyncPollingRef.current = true;
+    try {
+      const [usersRes, syncRes] = await Promise.all([
+        fetch("/api/tatva/sec/users"),
+        fetch("/api/tatva/sheets-sync")
+      ]);
+      if (usersRes.ok) setUsers((await usersRes.json()).users || []);
+      if (syncRes.ok) setSheetSyncInfo(await syncRes.json());
+    } catch {
+      // silent retry
+    } finally {
+      isSyncPollingRef.current = false;
+    }
+  }, []);
 
   const loadDirectChitOversight = useCallback(async () => {
     const res = await fetch(
@@ -152,10 +184,15 @@ export default function SecDashboardClient({ initialUser }: { initialUser: any }
 
   useEffect(() => {
     loadAll();
-    const intervalMs = activeTab === "spreadsheet-sync" || activeTab === "users" ? 1000 : 8000;
-    const interval = setInterval(loadAll, intervalMs);
+    const interval = setInterval(loadAll, 8000);
     return () => clearInterval(interval);
-  }, [loadAll, activeTab]);
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (activeTab !== "spreadsheet-sync" && activeTab !== "users") return;
+    const interval = setInterval(pollUsersAndSheets, 1000);
+    return () => clearInterval(interval);
+  }, [activeTab, pollUsersAndSheets]);
 
   // Only audit-log Direct Chit oversight view when SEC explicitly opens the Direct Chit Oversight tab
   useEffect(() => {

@@ -19,11 +19,13 @@ export default function TatvaLoginPage() {
   const [showSecretariatHelp, setShowSecretariatHelp] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     const nextParam =
       typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
-    fetch("/api/tatva/auth/me")
+    fetch("/api/tatva/auth/me", { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data?.authenticated && data?.user?.role) {
           const role = data.user.role;
           if (nextParam && nextParam.startsWith("/tatva/") && !(nextParam === "/tatva/test" && role === "DEL")) {
@@ -34,16 +36,18 @@ export default function TatvaLoginPage() {
         }
       })
       .catch(() => {});
+    return () => controller.abort();
   }, [router]);
 
+  const hasActiveTimer = expirySeconds > 0 || cooldownSeconds > 0;
   useEffect(() => {
-    if (expirySeconds <= 0 && cooldownSeconds <= 0) return;
+    if (!hasActiveTimer) return;
     const timer = setInterval(() => {
       setExpirySeconds((s) => Math.max(0, s - 1));
       setCooldownSeconds((c) => Math.max(0, c - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [expirySeconds, cooldownSeconds]);
+  }, [hasActiveTimer]);
 
   const formatTime = (sec: number) => {
     const m = Math.floor(sec / 60);
