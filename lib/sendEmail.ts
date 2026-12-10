@@ -373,3 +373,57 @@ export async function sendPaymentFailedEmail({
     html
   });
 }
+
+/**
+ * 8. Send THE TATVĀ CHIT SYSTEM Passwordless OTP Verification Email
+ */
+export async function sendTatvaOtpEmail({
+  to,
+  fullName,
+  otpCode,
+  role,
+  committeeCode
+}: {
+  to: string;
+  fullName: string;
+  otpCode: string;
+  role: string;
+  committeeCode?: string | null;
+}) {
+  const scopeLabel = committeeCode ? `${role} · ${committeeCode}` : role;
+  const html = `
+  <div style="background-color:#070E1A;padding:36px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#F8FAFC;">
+    <div style="max-width:520px;margin:0 auto;background-color:#0F172A;border:1px solid #1E293B;border-radius:14px;overflow:hidden;">
+      <div style="padding:24px 28px;border-bottom:1px solid #1E293B;background:linear-gradient(135deg,#070E1A 0%,#101D36 100%);">
+        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#60A5FA;font-weight:700;">ZENVITRA · THE TATVĀ</div>
+        <div style="font-size:20px;font-weight:700;color:#FFFFFF;margin-top:4px;letter-spacing:0.04em;">THE TATVĀ CHIT SYSTEM</div>
+        <div style="font-size:12px;color:#94A3B8;margin-top:2px;">20 December 2026 · UNCSW &amp; AIPPM</div>
+      </div>
+      <div style="padding:28px;">
+        <p style="margin:0 0 12px;font-size:14px;color:#CBD5E1;">Greetings <strong>${fullName}</strong> (${scopeLabel}),</p>
+        <p style="margin:0 0 20px;font-size:13px;line-height:1.6;color:#94A3B8;">
+          Your verification code for the <strong>THE TATVĀ CHIT SYSTEM</strong> is:
+        </p>
+        <div style="background-color:#070E1A;border:1px solid #2563EB;border-radius:10px;padding:18px;text-align:center;margin:0 0 20px;">
+          <div style="font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#60A5FA;margin-bottom:6px;">Email Verification Code</div>
+          <div style="font-size:32px;font-weight:800;letter-spacing:0.32em;color:#FFFFFF;font-family:monospace;">${otpCode}</div>
+        </div>
+        <p style="margin:0 0 12px;font-size:13px;line-height:1.6;color:#94A3B8;">
+          This code is valid for <strong>5 minutes</strong>. Enter it on the official login page to verify your email address and access your authorised dashboard. Do not share this code with anyone.
+        </p>
+        <p style="margin:0;font-size:12px;line-height:1.5;color:#64748B;">
+          If you did not request this verification, you may safely ignore this email.
+        </p>
+      </div>
+      <div style="padding:14px 28px;background-color:#070E1A;border-top:1px solid #1E293B;font-size:11px;color:#64748B;text-align:center;">
+        THE TATVĀ CHIT SYSTEM · Secure Committee Communication Portal
+      </div>
+    </div>
+  </div>`;
+
+  return dispatchEmail({
+    to,
+    subject: `THE TATVĀ — CHIT SYSTEM EMAIL VERIFICATION`,
+    html
+  });
+}

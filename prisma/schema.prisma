@@ -364,3 +364,384 @@ model SiteSetting {
   description String?
   updatedAt   DateTime @updatedAt
 }
+
+// ============================================================================
+// THE TATVĀ CHIT SYSTEM — MASTER PRODUCT BIBLE (v1.0)
+// Committees: UNCSW & AIPPM | Roles: SEC, EB, DEL
+// ============================================================================
+
+model TatvaCommittee {
+  id                          String             @id @default(uuid())
+  code                        String             @unique // "UNCSW" | "AIPPM"
+  name                        String
+  description                 String?
+  chairpersonName             String?
+  deputyChairName             String?
+  directChitEnabled           Boolean            @default(true)
+  directChitPaused            Boolean            @default(false)
+  directChitInstructions      String?
+  isLocked                    Boolean            @default(false)
+  // Configurable Submission Limits (Section 7)
+  submissionLimitEnabled      Boolean            @default(false)
+  submissionLimitCount        Int                @default(5)
+  submissionLimitPeriod       String             @default("SESSION") // "HOURLY" | "SESSION" | "DAILY" | "CUSTOM"
+  submissionLimitScope        String             @default("ALL_FLOORS") // "ALL_FLOORS" | "PER_FLOOR"
+  submissionLimitWindowMins   Int                @default(120)
+  // Configurable Internal EB Note Visibility (Section 8)
+  internalNotesEbVisibility   String             @default("ENTIRE_EB") // "ENTIRE_EB" | "ASSIGNED_ONLY"
+  internalNotesSecAccess      Boolean            @default(true)
+  users                       TatvaUser[]
+  floors                      TatvaChitFloor[]
+  chits                       TatvaChit[]
+  directChits                 TatvaDirectChit[]
+  announcements               TatvaAnnouncement[]
+  createdAt                   DateTime           @default(now())
+  updatedAt                   DateTime           @updatedAt
+}
+
+model TatvaUser {
+  id                  String                  @id @default(uuid())
+  userCode            String                  @unique // e.g. "TAT-SEC-001", "TAT-EB-001", "TAT-DEL-001"
+  fullName            String
+  email               String                  @unique
+  mobile              String?                 @unique
+  role                String                  @default("DEL") // "SEC" | "EB" | "DEL"
+  committeeId         String?
+  committee           TatvaCommittee?         @relation(fields: [committeeId], references: [id], onDelete: SetNull)
+  portfolio           String?                 // Country/Portfolio for DEL or Title for EB/SEC
+  ebTitle             String?                 // e.g. "Chairperson", "Deputy Chairperson", "Rapporteur"
+  ebTier              String                  @default("EB_MEMBER") // "CHAIRPERSON" | "DEPUTY_CHAIRPERSON" | "EB_MEMBER"
+  status              String                  @default("ACTIVE") // "ACTIVE" | "SUSPENDED"
+  isVerified          Boolean                 @default(true)
+  lastLoginAt         DateTime?
+  sessions            TatvaSession[]
+  otpChallenges       TatvaOtpChallenge[]
+  submittedChits      TatvaChit[]             @relation("TatvaChitSender")
+  assignedChits       TatvaChit[]             @relation("TatvaChitAssignee")
+  sentDirectChits     TatvaDirectChit[]       @relation("DirectChitSender")
+  receivedDirectChits TatvaDirectChit[]       @relation("DirectChitRecipient")
+  directChitReplies   TatvaDirectChitReply[]
+  responses           TatvaChitResponse[]
+  internalNotes       TatvaChitInternalNote[]
+  notifications       TatvaNotification[]
+  drafts              TatvaChitDraft[]
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+}
+
+model TatvaOtpChallenge {
+  id          String     @id @default(uuid())
+  userId      String
+  user        TatvaUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email       String
+  otpHash     String
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  ipAddress   String?
+  createdAt   DateTime   @default(now())
+
+  @@index([email, createdAt])
+}
+
+model TatvaSession {
+  id             String    @id @default(uuid())
+  token          String    @unique
+  userId         String
+  user           TatvaUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isRevoked      Boolean   @default(false)
+  lastActivityAt DateTime  @default(now())
+  expiresAt      DateTime
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime  @default(now())
+}
+
+model TatvaChitFloor {
+  id                  String         @id @default(uuid())
+  committeeId         String
+  committee           TatvaCommittee @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  name                String
+  description         String
+  instructions        String?
+  status              String         @default("OPEN") // "OPEN" | "CLOSED" | "PAUSED" | "SCHEDULED" | "ARCHIVED"
+  visibility          String         @default("VISIBLE") // "VISIBLE" | "HIDDEN" | "VISIBLE_CLOSED"
+  maxLength           Int            @default(2000)
+  allowAttachments    Boolean        @default(false)
+  submissionLimit     Int?
+  scheduledOpenAt     DateTime?
+  scheduledCloseAt    DateTime?
+  isDefault           Boolean        @default(false)
+  secOverride         Boolean        @default(false)
+  createdById         String?
+  lastStatusChangedAt DateTime       @default(now())
+  chits               TatvaChit[]
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([committeeId, status])
+}
+
+model TatvaChit {
+  id                String                  @id @default(uuid())
+  chitCode          String                  @unique // e.g. "TAT-UNCSW-000001"
+  committeeId       String
+  committee         TatvaCommittee          @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  senderId          String
+  sender            TatvaUser               @relation("TatvaChitSender", fields: [senderId], references: [id], onDelete: Cascade)
+  senderName        String
+  senderCode        String
+  portfolioSnapshot String?
+  floorId           String?
+  floor             TatvaChitFloor?         @relation(fields: [floorId], references: [id], onDelete: SetNull)
+  floorNameSnapshot String                  // Preserved even if floor is renamed/archived
+  chitType          String                  @default("FLOOR") // "FLOOR" | "DIRECT"
+  subject           String
+  message           String
+  priority          String                  @default("NORMAL") // "NORMAL" | "IMPORTANT" | "URGENT"
+  status            String                  @default("SUBMITTED") // SUBMITTED, RECEIVED, UNDER_REVIEW, REPLIED, FORWARDED_TO_SEC, UNDER_SEC_REVIEW, RESOLVED, DECLINED, REOPENED
+  assignedToId      String?
+  assignedTo        TatvaUser?              @relation("TatvaChitAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  declineReason     String?
+  idempotencyKey    String?                 @unique
+  attachmentName    String?
+  attachmentUrl     String?
+  resolvedAt        DateTime?
+  responses         TatvaChitResponse[]
+  internalNotes     TatvaChitInternalNote[]
+  events            TatvaChitEvent[]
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  @@index([committeeId, status])
+  @@index([senderId, createdAt])
+}
+
+model TatvaChitResponse {
+  id           String    @id @default(uuid())
+  chitId       String
+  chit         TatvaChit @relation(fields: [chitId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       TatvaUser @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorName   String
+  authorRole   String    // "EB" | "SEC" | "DEL"
+  responseType String    @default("EB_REPLY") // "EB_REPLY" | "SEC_REPLY" | "DEL_CLARIFICATION" | "CLARIFICATION_REQUEST"
+  message      String
+  createdAt    DateTime  @default(now())
+}
+
+model TatvaChitInternalNote {
+  id         String    @id @default(uuid())
+  chitId     String
+  chit       TatvaChit @relation(fields: [chitId], references: [id], onDelete: Cascade)
+  authorId   String
+  author     TatvaUser @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorName String
+  authorRole String    // "EB" | "SEC"
+  note       String
+  createdAt  DateTime  @default(now())
+}
+
+model TatvaChitEvent {
+  id         String    @id @default(uuid())
+  chitId     String
+  chit       TatvaChit @relation(fields: [chitId], references: [id], onDelete: Cascade)
+  actorId    String?
+  actorName  String
+  actorRole  String
+  fromStatus String?
+  toStatus   String
+  note       String?
+  createdAt  DateTime  @default(now())
+}
+
+model TatvaChitDraft {
+  id          String   @id @default(uuid())
+  userId      String
+  user        TatvaUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  committeeId String
+  floorId     String?
+  chitType    String   @default("FLOOR")
+  subject     String   @default("")
+  message     String   @default("")
+  updatedAt   DateTime @updatedAt
+}
+
+model TatvaAnnouncement {
+  id          String          @id @default(uuid())
+  title       String
+  message     String
+  priority    String          @default("NORMAL") // "NORMAL" | "IMPORTANT" | "URGENT"
+  scope       String          @default("CONFERENCE") // "CONFERENCE" | "COMMITTEE" | "ROLE"
+  committeeId String?
+  committee   TatvaCommittee? @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  targetRole  String?         // "DEL" | "EB" | "SEC"
+  isPinned    Boolean         @default(false)
+  authorId    String
+  authorName  String
+  publishedAt DateTime        @default(now())
+  expiresAt   DateTime?
+  createdAt   DateTime        @default(now())
+}
+
+model TatvaNotification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      TatvaUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String
+  chitId    String?
+  isRead    Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  @@index([userId, isRead])
+}
+
+model TatvaAuditLog {
+  id            String   @id @default(uuid())
+  actorId       String?
+  actorName     String
+  actorRole     String
+  committeeCode String?
+  action        String
+  targetType    String
+  targetId      String?
+  previousValue String?
+  newValue      String?
+  reason        String?
+  isOverride    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model TatvaSystemConfig {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================================
+// DELEGATE-TO-DELEGATE DIRECT CHITS (Private from EB, Audited SEC Oversight)
+// ============================================================================
+
+model TatvaDirectChit {
+  id                 String                 @id @default(uuid())
+  directChitCode     String                 @unique // e.g. "TAT-DC-UNCSW-000001"
+  committeeId        String
+  committee          TatvaCommittee         @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  senderId           String
+  sender             TatvaUser              @relation("DirectChitSender", fields: [senderId], references: [id], onDelete: Cascade)
+  senderName         String
+  senderPortfolio    String?
+  recipientId        String
+  recipient          TatvaUser              @relation("DirectChitRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  recipientName      String
+  recipientPortfolio String?
+  subject            String
+  message            String
+  isRead             Boolean                @default(false)
+  readAt             DateTime?
+  isFlagged          Boolean                @default(false)
+  flagReason         String?
+  flaggedAt          DateTime?
+  secModerationNote  String?
+  moderationStatus   String                 @default("NONE") // "NONE" | "FLAGGED" | "REVIEWED" | "RESOLVED"
+  replies            TatvaDirectChitReply[]
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  @@index([committeeId, senderId])
+  @@index([committeeId, recipientId])
+}
+
+model TatvaDirectChitReply {
+  id              String          @id @default(uuid())
+  directChitId    String
+  directChit      TatvaDirectChit @relation(fields: [directChitId], references: [id], onDelete: Cascade)
+  senderId        String
+  sender          TatvaUser       @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  senderName      String
+  senderPortfolio String?
+  message         String
+  createdAt       DateTime        @default(now())
+}
+
+// ============================================================================
+// TEST THE PORTAL — ISOLATED PRE-CONFERENCE TESTING ENVIRONMENT
+// Automatically closes 19 December 2026 at 12:00 AM IST
+// ============================================================================
+
+model TatvaTestFloor {
+  id              String   @id @default(uuid())
+  committeeCode   String   // "UNCSW" | "AIPPM"
+  name            String
+  description     String
+  instructions    String?
+  status          String   @default("OPEN") // "OPEN" | "CLOSED" | "PAUSED"
+  createdByUserId String
+  createdAt       DateTime @default(now())
+}
+
+model TatvaTestChit {
+  id             String   @id @default(uuid())
+  chitCode       String   @unique // "TEST-UNCSW-000001"
+  committeeCode  String
+  actorUserId    String
+  actorName      String
+  floorName      String
+  subject        String
+  message        String
+  status         String   @default("SUBMITTED") // "SUBMITTED" | "REPLIED" | "FORWARDED_TO_SEC" | "RESOLVED" | "DECLINED"
+  replyMessage   String?
+  internalNote   String?
+  forwardedToSec Boolean  @default(false)
+  createdAt      DateTime @default(now())
+}
+
+model TatvaTestDirectChit {
+  id             String   @id @default(uuid())
+  directChitCode String   @unique // "TEST-DC-000001"
+  committeeCode  String
+  senderUserId   String
+  senderName     String
+  recipientLabel String
+  subject        String
+  message        String
+  createdAt      DateTime @default(now())
+}
+
+model TatvaTestFeedback {
+  id            String   @id @default(uuid())
+  userId        String
+  userName      String
+  userRole      String
+  committeeCode String?
+  category      String
+  rating        Int      @default(5)
+  feedback      String
+  createdAt     DateTime @default(now())
+}
+
+model TatvaTestProgress {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  committeeCode      String?
+  userRole           String
+  completedStepsJson String   @default("[]")
+  updatedAt          DateTime @updatedAt
+}
+
+model TatvaTestAuditLog {
+  id            String   @id @default(uuid())
+  actorId       String
+  actorName     String
+  actorRole     String
+  committeeCode String?
+  action        String
+  details       String?
+  createdAt     DateTime @default(now())
+}
